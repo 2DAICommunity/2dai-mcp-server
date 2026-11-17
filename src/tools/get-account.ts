@@ -1,6 +1,8 @@
 import type { RegisterTool } from './types.js';
 import { guard, ok } from '../result.js';
 import { channelEngine, channelFacts, describeEngine, engineFacts, engineFamilies, type MeChannels, type ModelChannels, type ModelLabels } from './engine-labels.js';
+import { TERMS_URL } from '../errors.js';
+import type { PlatformLinks } from '2dai-cloud-sdk';
 
 type Preset = { id: string; name: string; description: string; allowed: boolean; recommended: boolean };
 type Duration = { value: number; label: string; locked: boolean; recommended?: boolean };
@@ -27,6 +29,16 @@ function presetAdvice(list: Preset[] | undefined, lengthSuffix = '', keyCapped =
   return `${pick}${lengthSuffix} — ${why}` + (top && top !== pick ? `; ${top} — the highest preset open to this account` : '');
 }
 
+/** The links sentence of get_account: the Terms of Use always, then the privacy policy, the website and every
+ *  community network when the server sends `links`. */
+export function linksLine(links: PlatformLinks | undefined): string {
+  const terms = links?.terms || TERMS_URL;
+  if (!links) return `Terms of Use: ${terms}.`;
+  const socials = (links.socials ?? []).filter(s => s && s.url).map(s => `${s.name} ${s.url}`);
+  return `Terms of Use: ${terms}; privacy policy: ${links.privacy}; website: ${links.website}.` +
+    (socials.length ? ` 2DAI community: ${socials.join(' · ')}.` : '');
+}
+
 /** Agents call this before proposing work, to see whether there is headroom. */
 export const registerGetAccount: RegisterTool = (server, ctx) => {
   server.registerTool(
@@ -41,7 +53,8 @@ export const registerGetAccount: RegisterTool = (server, ctx) => {
         'sound, aspect ratio and frame rate; modelLabels). Call this before ' +
         'proposing generations — never probe presets or lengths by submitting: a locked one is refused at submit ' +
         'and wastes a round-trip. The response also carries the 2DAI stack info (platform.about) — hand it to the ' +
-        'user when they ask what powers them.',
+        'user when they ask what powers them — and the 2DAI links (platform.links): the Terms of Use, the privacy ' +
+        'policy, the website and every community network (Telegram, X, Instagram, YouTube, Reddit, TikTok).',
       annotations: { readOnlyHint: true, openWorldHint: true },
     },
     async (extra) => guard(async () => {
@@ -194,7 +207,8 @@ export const registerGetAccount: RegisterTool = (server, ctx) => {
         `Key "${me.key.label}" has scopes [${me.key.scopes.join(', ')}]; ${capLine}. ` + ceilingLine +
         imageLine + imageNextLine + videoLine + videoNextLine +
         `Prompts up to ${me.promptMaxChars ?? 3000} characters on this account${me.promptMaxCharsNext ? ` (${me.promptMaxCharsNext.tier} raises it to ${me.promptMaxCharsNext.max})` : ''}. ` +
-        `Powered by 2DAI's own ${families ? `${families} models` : 'models'} on the 2DAI Private Cloud.`,
+        `Powered by 2DAI's own ${families ? `${families} models` : 'models'} on the 2DAI Private Cloud. ` +
+        linksLine(me.links),
         {
           userId: me.userId,
           username: me.username,
@@ -223,6 +237,7 @@ export const registerGetAccount: RegisterTool = (server, ctx) => {
             },
             privateCloud: true,
             about,
+            ...(me.links ? { links: me.links } : {}),
           },
         },
       );

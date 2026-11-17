@@ -4,6 +4,9 @@ import {
   ValidationError, GenerationFailedError, TimeoutError,
 } from '2dai-cloud-sdk';
 
+/** The 2DAI Terms of Use: every moderation refusal points at it (the server sends it as `termsUrl`). */
+export const TERMS_URL = 'https://www.2dai.io/terms';
+
 /** Turns an SDK error into one sentence the model can both relay and act on.
  *  Every tool returns these as `isError: true` results rather than throwing —
  *  an exception escaping a handler tears down the stdio connection and the host
@@ -26,11 +29,14 @@ export function describeError(err: unknown): string {
     return `This API key lacks the scope this action needs${err.message ? ` (${err.message})` : ''}. Issue a key with the right scopes in Dashboard → Integrations.`;
   }
   if (err instanceof AuthError) {
+    if (err.code === 'ACCOUNT_UNAVAILABLE') {
+      return 'ACCOUNT_UNAVAILABLE: the API key is valid, but this 2DAI account cannot use the API — it is banned or deleted, ' +
+        `its email is not validated, or it has never accepted the Terms of Use (${TERMS_URL}). ` +
+        'Sign in at https://www.2dai.io to finish the account setup, then retry.';
+    }
     return 'The API key was rejected. Check TWODAI_API_KEY in your MCP client config — it may be revoked or mistyped.';
   }
-  if (err instanceof NsfwRejectedError) {
-    return 'Blocked by content moderation. Rephrase the prompt, or enable NSFW on the account if the request is legitimate.';
-  }
+  if (err instanceof NsfwRejectedError) return describeRefusal(err);
   if (err instanceof TierError) {
     // The server names the first tier that opens the option and writes the sentence; nothing was charged.
     const opens = err.requiredTierName ? ` It opens at ${err.requiredTierName}.` : '';
@@ -158,6 +164,24 @@ export function describeError(err: unknown): string {
   }
   if (err instanceof Error) return err.message;
   return String(err);
+}
+
+/** A moderation refusal: the server's reason (never the prompt), the category, the refused references and the Terms
+ *  of Use link, so the agent hands the user the why and the rules instead of a bare "blocked". */
+function describeRefusal(err: NsfwRejectedError): string {
+  const said = serverSentence(err);
+  const reason = said ? said.replace(/\s*See the Terms of Use\.?\s*$/i, '') : 'Refused by the 2DAI content moderation.';
+  const category = err.category ? ` Category: ${err.category}.` : '';
+  const ids = err.blockedCreationIds ?? [];
+  const refs = ids.length ? ` Refused reference${ids.length > 1 ? 's' : ''}: ${ids.join(', ')} — remove ${ids.length > 1 ? 'them' : 'it'} from the request (refCreationIds / inputCreationId).` : '';
+  const softNsfw = /NSFW content is off/i.test(reason);
+  const prompt = (err.details as { stage?: unknown }).stage === 'intent';
+  const next = ids.length ? ''
+    : !softNsfw ? ' Do not resubmit the same content; change the request.'
+    : prompt ? ' Rephrase without adult content, or set allowNSFW: true if the account allows NSFW.'
+    : ' Use another file, or turn NSFW on in the account settings on 2dai.io if the content is legitimate.';
+  return `${err.code}: ${reason}${category}${refs} Nothing was charged.${next} ` +
+    `Terms of Use: ${err.termsUrl ?? TERMS_URL} — give the user this reason and link.`;
 }
 
 /** The server's own sentence for a code (it says what to send instead), or undefined when the SDK only had its fallback. */

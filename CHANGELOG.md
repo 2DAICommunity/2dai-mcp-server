@@ -1,5 +1,26 @@
 # Changelog
 
+## 2.5.0 (2026-11-17)
+
+The Terms of Use and every 2DAI link, and refusals that say why. No tool schema change. Requires `2dai-cloud-sdk`
+3.5.0.
+
+- `get_account` ends its summary with the Terms of Use, the privacy policy, the website and every 2DAI community
+  network (Telegram, X, Instagram, YouTube, Reddit, TikTok), and returns them in `platform.links` (`website`, `terms`,
+  `privacy`, `socials: [{ id, name, description, url }]`), read from `/v1/me.links`. An older server without `links`
+  still gets the Terms of Use line, and no `platform.links`.
+- Moderation refusals (`NSFW_REJECTED` on a prompt or an upload, `NSFW_REFS_BLOCKED` on a reference) relay the
+  server's reason (one sentence per category, never the prompt), the category when the content is prohibited, the
+  refused reference ids, that nothing was charged, what to do next, and the Terms of Use link. They used to answer
+  only « Blocked by content moderation ».
+- The server instructions say every account follows the Terms of Use (with the link), that a refusal must be relayed
+  with its reason and link and never resubmitted, and that `get_account` → `platform.links` holds the community links.
+- `ACCOUNT_UNAVAILABLE` (a valid key on an account that is banned, deleted, not email-validated or has never accepted
+  the Terms of Use) now says so, with the Terms link and « sign in at 2dai.io ». It used to read « The API key was
+  rejected… check TWODAI_API_KEY », which sent users to a key that was fine. `INVALID_API_KEY` keeps that message.
+
+Reconnect the MCP in the host after the update (a running session keeps the old instructions and descriptions).
+
 ## 2.4.0 (2026-11-12)
 
 get_account describes each channel from the server (`/v1/me.channels`, server 2.9.0), so a new engine on a channel is

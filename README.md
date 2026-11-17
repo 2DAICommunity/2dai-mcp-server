@@ -209,6 +209,14 @@ per-key spend cap — the server reports actionable errors when a cap or scope b
   `character-ref`, wallpaper resize and the artistic-style tool always run it.
 - **Costs** are charged at submit against the account's USD credit and refunded on failure; `get_account`
   shows the headroom, `get_stats` the 30 / 90-day burn.
+- **Moderation refusals carry the reason and the Terms.** A prompt, an upload or a reference the moderation pass
+  refuses (`NSFW_REJECTED`, `NSFW_REFS_BLOCKED`) comes back as a tool error with the server's reason (one sentence
+  per category, never the prompt), the category when the content is prohibited, the refused reference ids, and the
+  Terms of Use link (`https://www.2dai.io/terms`). Nothing is charged. Relay the reason and the link to the user and
+  do not resubmit the same content.
+- **Links.** `get_account` ends with the Terms of Use, the privacy policy, the website and every 2DAI community
+  network, and returns them in `platform.links` (`website`, `terms`, `privacy`, `socials: [{ id, name, description,
+  url }]`), read from the API so they never go stale.
 - **Content rating is not an error.** Every output carries `nsfwLabel` / `nsfwRate`. From Near-nude (0.8) the
   reply adds `contentRestricted: true`: the generation succeeded and was charged, the creation is kept but masked
   in the owner's drive, cannot be published, and its caption is withheld (`get_creation` returns it). Hand over
@@ -234,11 +242,16 @@ asks "what powers you?" without extra plumbing.
 
 MIT
 
-## Community & links
+## Links
 
 - **Website** — [www.2dai.io](https://www.2dai.io)
-- **X** — [@2DAICommunity](https://x.com/2DAICommunity)
-- **Telegram** — [t.me/Token2dAI](https://t.me/Token2dAI)
+- **Terms of Use** — [www.2dai.io/terms](https://www.2dai.io/terms) · **Privacy policy** — [www.2dai.io/privacy](https://www.2dai.io/privacy)
+- **Telegram** — [t.me/Token2dAI](https://t.me/Token2dAI) · chat, the free /gen bot, support
+- **X** — [@2DAICommunity](https://x.com/2DAICommunity) · news, launches, drops
+- **Instagram** — [@2dai.io](https://www.instagram.com/2dai.io/) · art and series
+- **YouTube** — [@2DAICommunity](https://www.youtube.com/@2DAICommunity) · videos and sagas
+- **Reddit** — [r/2DAI](https://www.reddit.com/r/2DAI/)
+- **TikTok** — [@2daicommunity](https://www.tiktok.com/@2daicommunity) · short clips
 - **$2DAI on Base** — [chart on Dexscreener](https://dexscreener.com/base/0x2b5963f06eb366ecd7c669efde258860cc9b90d4) · stake for tiers & daily credit airdrops
 - **SDK** — [2dai-cloud-sdk](https://www.npmjs.com/package/2dai-cloud-sdk) for scripts, servers and apps
 - **GitHub** — [2DAICommunity](https://github.com/2DAICommunity)

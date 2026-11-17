@@ -15,7 +15,8 @@ every result lands in the account's cloud drive as a *creation* with a 32-char i
    **the presets this account may submit**, the video lengths with their tier locks, the best pick open to the
    account (`recommendation`) and **the engine behind each channel** with what it takes (`platform.engines`: `summary`,
    `maxRefCreationIds`, sound, aspect ratio). Never probe presets or lengths by submitting: a locked one is refused
-   at submit (403) and wastes a round-trip.
+   at submit (403) and wastes a round-trip. It also ends with the Terms of Use and every 2DAI community link
+   (`platform.links`): hand them over when the user asks how to reach 2DAI or its community.
 2. Budget: write down credit and the key cap. Costs are charged at submit and refunded on failure.
 3. `list_creations` if the account already holds references (brand masters, character sheets).
 
@@ -147,8 +148,11 @@ the loop.
   `viewUrl` for review — do not retry, do not call it a failure.
 - A prompt the platform judges explicit makes the result explicit by design, even when the picture looks tame:
   the rating follows the request as much as the pixels.
-- The only rejection is the platform ceiling (`NSFW_MAX_EXCEEDED` → readable `errorMessage`): the output is
-  discarded, nothing is charged, and a reworded prompt is the way forward.
+- The only rejection of an output is the platform ceiling (`NSFW_MAX_EXCEEDED` → readable `errorMessage`): the
+  output is discarded, nothing is charged, and a reworded prompt is the way forward.
+- A refusal at submit (`NSFW_REJECTED` on a prompt or an upload, `NSFW_REFS_BLOCKED` on a reference) is uncharged and
+  carries the reason, the category when the content is prohibited, and the Terms of Use link
+  (https://www.2dai.io/terms): give the user both, and do not resubmit the same content.
 
 ## 8. Do not
 
