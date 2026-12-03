@@ -14,7 +14,7 @@ export const registerGetWalletHistory: RegisterTool = (server, ctx) => {
         'swaps, newest first, paged), "balance" ($2DAI balance chart points over a window of days), ' +
         '"credit" (USD-credit chart points), or "sources" (where credit came from and went over a ' +
         'window: accrued, bonuses, swapped in, spent on generations). Needs the opt-in "finance" ' +
-        'scope on the API key (enabled in the dashboard\'s key settings).',
+        'scope on the API key (ticked when the key is minted; scopes cannot be added later).',
       inputSchema: {
         kind: z.enum(KINDS).describe('Which history to read.'),
         limit: z.number().int().min(1).max(365).optional()

@@ -4,6 +4,77 @@ import {
   ValidationError, GenerationFailedError, TimeoutError,
 } from '2dai-cloud-sdk';
 
+const MINT = '2dai.io → Dashboard → Integrations → API keys';
+
+/** A missing opt-in area scope (`chats`, `studio`): scopes are fixed at mint, so the fix is a new key. */
+function areaScopeMessage(err: ScopeError): string | undefined {
+  const needed = (err.details.requiredScopes as unknown) ?? [err.requiredScope];
+  const list = Array.isArray(needed) ? needed.filter((v): v is string => typeof v === 'string') : [];
+  const has = Array.isArray(err.scopes) ? err.scopes : [];
+  const area = list.includes('chats') ? 'chats' : list.includes('studio') ? 'studio' : undefined;
+  if (!area) return undefined;
+  const name = area === 'chats' ? 'TIXI chats' : 'Studio';
+  const verbs = list.filter((s) => s !== area);
+  const missing = list.filter((s) => !has.includes(s));
+  return `${name} needs the opt-in "${area}" scope${verbs.length ? ` with "${verbs.join('" and "')}"` : ''}; this API key lacks ` +
+    `"${missing.join('", "') || err.requiredScope}". Scopes are fixed when a key is minted: mint a new key with the ${name} ` +
+    `scope${verbs.length ? ` and "${verbs.join('" / "')}"` : ''} at ${MINT}, put it in your MCP app, then retry.`;
+}
+
+/** Codes the Studio / chats routes send, with the sentence an agent can act on. */
+function studioOrChatsMessage(err: ApiError): string | undefined {
+  const d = (err.details ?? {}) as Record<string, any>;
+  const said = typeof d.message === 'string' && d.message.trim() ? d.message.trim() : undefined;
+  switch (err.code) {
+    case 'KEY_POLICY_FORBIDDEN':
+      return 'KEY_POLICY_FORBIDDEN: this API key belongs to a bot, community or partner integration (it has a key policy), ' +
+        `and such keys cannot reach TIXI chats, Studio or wallet data. Use a personal API key from ${MINT}.`;
+    case 'RUN_IN_PROGRESS':
+      return `RUN_IN_PROGRESS: this workflow already has a live run${d.runId ? ` (runId ${d.runId})` : ''}. Nothing was charged — ` +
+        'follow it with check_run instead of starting another.';
+    case 'COST_ABOVE_MAX':
+      return `COST_ABOVE_MAX: the quote ceiling${typeof d.costUsd === 'number' ? ` ($${d.costUsd.toFixed(2)})` : ''} is above maxCostUsd` +
+        `${typeof d.maxCostUsd === 'number' ? ` ($${d.maxCostUsd.toFixed(2)})` : ''}. Nothing was charged — ask the user before raising maxCostUsd.`;
+    case 'FOLDER_GONE':
+      return `FOLDER_GONE: ${said ?? 'a box of this workflow files into a deleted collection.'} Nothing was charged. The user picks ` +
+        'another collection in the Studio editor (get_workflow → viewUrl); this server never edits a workflow. A Folder input box ' +
+        'can also take another collection through inputs.';
+    case 'TURN_IN_PROGRESS':
+      return 'TURN_IN_PROGRESS: TIXI is writing a reply in this chat. Nothing changed — try again when the reply is done.';
+    case 'STUDIO_PAUSED':
+      return `STUDIO_PAUSED: ${said ?? 'Studio is paused for a short while.'} Nothing was charged — try again later, do not loop.`;
+    case 'ASSISTANT_DISABLED':
+      return 'ASSISTANT_DISABLED: TIXI is switched off on the server right now. Try again later.';
+    case 'GRAPH_EDIT_NOT_ALLOWED':
+      return `GRAPH_EDIT_NOT_ALLOWED: workflows are edited only in the Studio editor${typeof d.field === 'string' ? ` (refused: ${d.field})` : ''}. Nothing was written.`;
+    case 'DB_UNAVAILABLE':
+      return `DB_UNAVAILABLE: ${said ?? 'the server could not read this right now.'} Nothing changed — retry in a moment.`;
+    case 'UNSUPPORTED_FIELD':
+      return `UNSUPPORTED_FIELD: the API never changes ${Array.isArray(d.fields) && d.fields.length ? d.fields.join(', ') : 'this field'}. Nothing was written.`;
+    case 'TASK_EXISTS':
+      return `TASK_EXISTS: this workflow already has a task${d.taskId ? ` (taskId ${d.taskId})` : ''} — change it with manage_task "update".`;
+    case 'NOT_ACTIVE':
+      return `NOT_ACTIVE: this run already ended${d.status ? ` (${d.status})` : ''}; nothing to stop.`;
+    case 'NOT_RESUMABLE':
+      return `NOT_RESUMABLE: ${said ?? 'this run cannot be resumed.'} Nothing was charged.`;
+    case 'CHAT_TRASHED':
+      return 'CHAT_TRASHED: the chat is in the trash — restore it (manage_chat "restore") before filing it.';
+    case 'WORKFLOW_TRASHED':
+      return 'WORKFLOW_TRASHED: the workflow is in the trash — restore it (manage_workflow "restore") first. Nothing was charged.';
+    case 'STALE_REVISION':
+      return 'STALE_REVISION: the workflow was saved again since you read it. Nothing was charged — read it with get_workflow and retry.';
+    case 'CHAT_NOT_FOUND':
+      return 'CHAT_NOT_FOUND: no such chat on this account (or it was deleted).';
+    case 'WORKFLOW_NOT_FOUND':
+      return 'WORKFLOW_NOT_FOUND: no such workflow on this account (or it was deleted).';
+    case 'RUN_NOT_FOUND':
+      return 'RUN_NOT_FOUND: no such Studio run on this account.';
+    case 'SCHEDULE_NOT_FOUND':
+      return 'SCHEDULE_NOT_FOUND: no such Studio task on this account.';
+  }
+  return undefined;
+}
+
 /** The 2DAI Terms of Use: every moderation refusal points at it (the server sends it as `termsUrl`). */
 export const TERMS_URL = 'https://www.2dai.io/terms';
 
@@ -11,7 +82,16 @@ export const TERMS_URL = 'https://www.2dai.io/terms';
  *  Every tool returns these as `isError: true` results rather than throwing —
  *  an exception escaping a handler tears down the stdio connection and the host
  *  reports "server crashed" instead of showing the reason. */
-export function describeError(err: unknown): string {
+/** What the tool was doing when it failed, for the codes whose advice depends on it (`NOT_IN_TRASH`). */
+export interface ErrorContext {
+  action?: string;
+}
+
+export function describeError(err: unknown, context: ErrorContext = {}): string {
+  if (err instanceof ApiError) {
+    const own = studioOrChatsMessage(err);
+    if (own) return own;
+  }
   if (err instanceof InsufficientCreditError) {
     const short = typeof err.deficitUsd === 'number' ? ` (short $${err.deficitUsd.toFixed(2)})` : '';
     return `Out of credit${short}. Top up at https://2dai.io → Dashboard → Credit.`;
@@ -19,12 +99,19 @@ export function describeError(err: unknown): string {
   if (err instanceof SpendLimitError) {
     const spent = typeof err.spentUsd === 'number' ? err.spentUsd.toFixed(2) : '?';
     const limit = typeof err.spendLimitUsd === 'number' ? err.spendLimitUsd.toFixed(2) : '?';
+    if (typeof err.headroomUsd === 'number' && typeof err.costUsd === 'number') {
+      return `KEY_SPEND_LIMIT_REACHED: this run's quote ($${err.costUsd.toFixed(2)}) is above what this API key may still spend ` +
+        `($${err.headroomUsd.toFixed(2)} left of its $${limit} cap). Nothing was charged. Raise the cap in Dashboard → Integrations → API keys.`;
+    }
     return `This API key's spend cap is reached ($${spent} of $${limit}). Raise it in Dashboard → Integrations → API keys.`;
   }
   if (err instanceof ScopeError) {
+    const area = areaScopeMessage(err);
+    if (area) return area;
     if (err.requiredScope === 'finance') {
-      return 'Wallet data needs the opt-in "finance" scope, which this API key does not carry. ' +
-        'Enable it on the key (or create a finance-scoped key) at 2dai.io → Dashboard → Integrations → API keys, then retry.';
+      return 'Wallet data needs the opt-in "finance" scope, which this API key does not carry. Scopes are fixed when a ' +
+        'key is minted: mint a key with the "finance" scope at 2dai.io → Dashboard → Integrations → API keys, put it in ' +
+        'your MCP app, then retry.';
     }
     return `This API key lacks the scope this action needs${err.message ? ` (${err.message})` : ''}. Issue a key with the right scopes in Dashboard → Integrations.`;
   }
@@ -34,7 +121,8 @@ export function describeError(err: unknown): string {
         `its email is not validated, or it has never accepted the Terms of Use (${TERMS_URL}). ` +
         'Sign in at https://www.2dai.io to finish the account setup, then retry.';
     }
-    return 'The API key was rejected. Check TWODAI_API_KEY in your MCP client config — it may be revoked or mistyped.';
+    return 'The API key was rejected. Check the API key your app sends (Authorization: Bearer or x-api-key on the hosted ' +
+      'server, TWODAI_API_KEY for the local server) — it may be revoked or mistyped.';
   }
   if (err instanceof NsfwRejectedError) return describeRefusal(err);
   if (err instanceof TierError) {
@@ -89,7 +177,15 @@ export function describeError(err: unknown): string {
       return 'The prompt was refused: it is empty or longer than this server accepts. Nothing was charged. Call get_account for recommendation.promptMaxChars and shorten the prompt (and negativePrompt) to fit.';
     }
     if (err.code === 'NOT_IN_TRASH') {
-      return 'Permanent delete only works on a trashed creation — call organise_creation with action "trash" first.';
+      const said = serverSentence(err);
+      if (context.action === 'restore' || context.action === 'batch-restore') {
+        return `NOT_IN_TRASH: ${(said ?? 'it is not in the trash').replace(/[.\s]+$/, '')} — nothing to restore; nothing changed.`;
+      }
+      if (context.action === 'delete') {
+        return `NOT_IN_TRASH: ${said ?? 'permanent delete only works on an item in the trash.'} Nothing was deleted. Trash it first ` +
+          '(action "trash"), then delete — only if the user asked for a permanent delete.';
+      }
+      return `NOT_IN_TRASH: ${said ?? 'the item is not in the trash.'} Nothing changed.`;
     }
     if (err.code === 'NSFW_NOT_PUBLISHABLE') {
       return 'This creation is content-rated (Near-nude or above) and cannot be made public. It stays in the owner\'s private drive, masked until they reveal it.';

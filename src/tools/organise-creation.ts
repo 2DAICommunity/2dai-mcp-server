@@ -68,6 +68,6 @@ export const registerOrganiseCreation: RegisterTool = (server, ctx) => {
       }
       const res = await ctx.client.creations.delete(id, extra.signal);
       return ok('Permanently deleted, including the stored media.', res as any);
-    }),
+    }, { action: args.action }),
   );
 };

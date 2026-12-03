@@ -2,7 +2,7 @@ import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import type { Creation, QueueState, QueueTicket } from '2dai-cloud-sdk';
 import type { RequestContext } from './context.js';
 import type { Config } from './config.js';
-import { describeError } from './errors.js';
+import { describeError, type ErrorContext } from './errors.js';
 
 /** NSFW tier threshold at which the vision-derived description is dropped
  *  from generation responses. The label + numeric rate still ship — only the
@@ -23,16 +23,16 @@ export function ok(summary: string, data?: Record<string, unknown>): CallToolRes
 /** Failures come back as tool errors, never as thrown exceptions: an exception
  *  escaping a handler kills the stdio connection and the host shows "server
  *  crashed" instead of the actual reason. */
-export function fail(err: unknown): CallToolResult {
-  return { content: [{ type: 'text', text: describeError(err) }], isError: true };
+export function fail(err: unknown, context?: ErrorContext): CallToolResult {
+  return { content: [{ type: 'text', text: describeError(err, context) }], isError: true };
 }
 
 /** Wraps a handler so no error can reach the transport. */
-export async function guard(run: () => Promise<CallToolResult>): Promise<CallToolResult> {
+export async function guard(run: () => Promise<CallToolResult>, context?: ErrorContext): Promise<CallToolResult> {
   try {
     return await run();
   } catch (err) {
-    return fail(err);
+    return fail(err, context);
   }
 }
 

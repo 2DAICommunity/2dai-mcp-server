@@ -10,8 +10,9 @@
  *  server's own container: uploads take base64, downloads hand out `downloadUrl`. */
 export type FileAccess = 'cwd' | 'any' | 'none';
 
-/** Public API origin — what an agent can reach from outside. Same default as the SDK. */
-export const DEFAULT_PUBLIC_API_BASE = 'https://dapp.2dai.io:444';
+/** Public API origin — what an agent can reach from outside. Same default as the SDK (3.6.0+); the old
+ *  `https://dapp.2dai.io:444` keeps working. */
+export const DEFAULT_PUBLIC_API_BASE = 'https://api.2dai.io';
 
 export interface Config {
   apiKey: string;
@@ -91,8 +92,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
 }
 
 /** Hosted (mcp.2dai.io) runtime config. The apiKey is NOT read from env here —
- *  each incoming request supplies its own via `Authorization: Bearer`, and the
- *  serve-http handler folds it back into a per-request `Config` object. */
+ *  each incoming request supplies its own via `Authorization: Bearer` or `x-api-key`,
+ *  and the serve-http handler folds it back into a per-request `Config` object. */
 export interface HostedConfig extends Omit<Config, 'apiKey'> {
   port: number;
   bindHost: string;

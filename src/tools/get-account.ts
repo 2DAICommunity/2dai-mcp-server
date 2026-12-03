@@ -202,11 +202,19 @@ export const registerGetAccount: RegisterTool = (server, ctx) => {
         return { summary: engineText(kind, ch), state: state === 'distinct' ? 'open' : state, ...(f ? engineFacts(kind, f) : {}) };
       };
 
+      // Sent only to a key with the `studio` scope and no key policy.
+      const st = me.studio;
+      const n = (v: number | null | undefined) => (typeof v === 'number' ? String(v) : '?');
+      const studioLine = !st ? ''
+        : !st.available ? `Studio: closed for this account — ${st.gate?.message ?? 'not available'}. `
+        : `Studio: ${n(st.workflows)} workflow(s) (max ${st.maxWorkflows}), ${st.canUseTasks ? `${n(st.tasks)} task(s), ${n(st.activeTasks)} on (max ${st.maxTasks})` : 'no tasks on this tier'}, ${n(st.liveRuns)} live run(s). `;
+
       return ok(
         `Account ${me.username ?? me.userId} — $${me.creditUsd.toFixed(2)} credit, tier ${me.tier}. ` +
         `Key "${me.key.label}" has scopes [${me.key.scopes.join(', ')}]; ${capLine}. ` + ceilingLine +
         imageLine + imageNextLine + videoLine + videoNextLine +
         `Prompts up to ${me.promptMaxChars ?? 3000} characters on this account${me.promptMaxCharsNext ? ` (${me.promptMaxCharsNext.tier} raises it to ${me.promptMaxCharsNext.max})` : ''}. ` +
+        studioLine +
         `Powered by 2DAI's own ${families ? `${families} models` : 'models'} on the 2DAI Private Cloud. ` +
         linksLine(me.links),
         {
@@ -223,6 +231,7 @@ export const registerGetAccount: RegisterTool = (server, ctx) => {
           ...(me.modelChannels ? { modelChannels: me.modelChannels } : {}),
           ...(me.modelLabels ? { modelLabels: me.modelLabels } : {}),
           ...(videoNextOpen ? { videoDurationsNext: durations.next, defaultVideoDurationNext: durations.nextValue } : {}),
+          ...(st ? { studio: st } : {}),
           recommendation: {
             ...(imageAdvice ? { image: imageAdvice } : {}),
             ...(videoAdvice ? { video: videoAdvice } : {}),

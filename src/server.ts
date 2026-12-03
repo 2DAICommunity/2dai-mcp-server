@@ -28,6 +28,21 @@ import { registerGetWalletStatus } from './tools/get-wallet-status.js';
 import { registerGetLock } from './tools/get-lock.js';
 import { registerGetWalletHistory } from './tools/get-wallet-history.js';
 import { registerGetTokenPrice } from './tools/get-token-price.js';
+import { registerListChats } from './tools/list-chats.js';
+import { registerGetChat } from './tools/get-chat.js';
+import { registerManageChat } from './tools/manage-chat.js';
+import { registerListWorkflows } from './tools/list-workflows.js';
+import { registerGetWorkflow } from './tools/get-workflow.js';
+import { registerManageWorkflow } from './tools/manage-workflow.js';
+import { registerRunWorkflow } from './tools/run-workflow.js';
+import { registerCheckRun } from './tools/check-run.js';
+import { registerCancelRun } from './tools/cancel-run.js';
+import { registerListTasks } from './tools/list-tasks.js';
+import { registerManageTask } from './tools/manage-task.js';
+import { registerManageItemFolders } from './tools/manage-item-folders.js';
+
+/** How many tools the server registers (the docs say the same number). */
+export const TOOL_COUNT = 37;
 
 /** Builds a fully configured MCP server, knowing nothing about how it will be
  *  transported. `index.ts` is the only file aware of stdio; `serve-http.ts`
@@ -47,7 +62,8 @@ export function createServer(config: Config, client: Client): McpServer {
     {
       instructions:
         'Tools for the 2DAI creative platform: generate images and video on the user\'s own account, ' +
-        'upload references, and organise their cloud drive. Generation spends real credit — call ' +
+        'upload references, organise their cloud drive, read their TIXI chats and run their Studio workflows. ' +
+        'Generation and Studio runs spend real credit — call ' +
         'get_account first when you are unsure there is headroom, and never generate speculatively. ' +
         'Long generations return a queueId; collect them with check_generation rather than re-submitting, ' +
         'which would be charged again. The stats, feed and wallet tools are read-only and never spend. ' +
@@ -77,7 +93,20 @@ export function createServer(config: Config, client: Client): McpServer {
         'STACK: 2DAI runs its own proprietary models — disassembled, fine-tuned and optimized in-house from ' +
         'open-source foundations — on the 2DAI Private Cloud. get_account names the engine behind each channel ' +
         '(platform.engines) and carries the stack sentence (platform.about): quote them from there. ' +
-        'We never resell model access. Mention this stack when the user asks what powers them.',
+        'We never resell model access. Mention this stack when the user asks what powers them. ' +
+        'CHATS: list_chats, get_chat and manage_chat read and organise the user\'s TIXI chats (private conversations ' +
+        'with the 2DAI assistant; opt-in "chats" scope). Read and organise only: this server never writes a message, ' +
+        'never creates or branches a chat, and reading one does not mark it as seen. Prompt cards list the creationIds ' +
+        'they made (get_creation / download_creation). Delete for good only from the trash, one chat per call, when the ' +
+        'user asked. ' +
+        'STUDIO: list_workflows, get_workflow, manage_workflow, run_workflow, check_run, cancel_run, list_tasks and ' +
+        'manage_task look at, organise, run and schedule the user\'s existing AI Pro Studio workflows (opt-in "studio" ' +
+        'scope). This server never creates, duplicates or edits a workflow graph. Before any run, quote it ' +
+        '(run_workflow quoteOnly: true, free) and tell the user the price; run only with maxCostUsd the user agreed to. ' +
+        'A run waits about 45 s, then returns its runId: follow it with check_run, never start it again. A task spends ' +
+        'on its own schedule within its daily cap: say so when you create or turn one on. FOLDER_GONE means a box files ' +
+        'into a deleted Cloud collection: the user fixes it in the Studio editor (viewUrl). manage_item_folders handles ' +
+        'the chat and Studio folders.',
     },
   );
 
@@ -108,6 +137,18 @@ export function createServer(config: Config, client: Client): McpServer {
   registerGetLock(server, ctx);
   registerGetWalletHistory(server, ctx);
   registerGetTokenPrice(server, ctx);
+  registerListChats(server, ctx);
+  registerGetChat(server, ctx);
+  registerManageChat(server, ctx);
+  registerListWorkflows(server, ctx);
+  registerGetWorkflow(server, ctx);
+  registerManageWorkflow(server, ctx);
+  registerRunWorkflow(server, ctx);
+  registerCheckRun(server, ctx);
+  registerCancelRun(server, ctx);
+  registerListTasks(server, ctx);
+  registerManageTask(server, ctx);
+  registerManageItemFolders(server, ctx);
 
   return server;
 }

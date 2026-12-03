@@ -1,12 +1,12 @@
 ---
 name: 2dai
-description: Generate images and video on a 2DAI account through the 2dai-mcp-server tools — pick the right preset, budget credit, keep a character consistent across shots, assemble a short film, and avoid the mistakes agents make on their first session.
+description: Generate images and video on a 2DAI account through the 2dai-mcp-server tools — pick the right preset, budget credit, keep a character consistent across shots, assemble a short film, read TIXI chats, run Studio workflows safely, and avoid the mistakes agents make on their first session.
 ---
 
 # 2DAI for agents
 
 2DAI is a generation platform (images, image-to-video, references, style transfer) with a cloud drive. You reach it
-through the `2dai-mcp-server` tools (25 tools) with an API key. Every generation spends the account's USD credit;
+through the `2dai-mcp-server` tools (37 tools) with an API key. Every generation spends the account's USD credit;
 every result lands in the account's cloud drive as a *creation* with a 32-char id.
 
 ## 1. Session start (always)
@@ -106,10 +106,11 @@ until an engine opens it. Leave both unset unless `get_account` shows a distinct
   "no lettering") first. `character-ref`, wallpaper resize and the artistic-style tool always run TIXI.
 - Text inside images renders legibly; spell it in quotes, keep numbers and lettering short and check them on the result.
 - **Shape = `aspectRatio`, always passed.** The prompt never sets the shape and the default is a square `1:1`.
-  Phone wallpaper, story, Reels, TikTok = `9:16`; tablet upright or poster = `3:4`; book cover or character sheet =
-  `2:3`; photo print or X post = `3:2`; tablet sideways or classic monitor = `4:3`; desktop or laptop wallpaper,
-  YouTube cover = `16:9`. "Widescreen" alone is landscape `16:9`; a phone is `9:16`. For a device set (iPhone +
-  iPad + MacBook), one picture per device in its own ratio. A phone result must come back with `height > width`.
+  Phone wallpaper or lock screen = `9:19.5` (fills a modern phone); story, Reels, TikTok = `9:16`; tablet upright or
+  poster = `3:4`; book cover or character sheet = `2:3`; photo print or X post = `3:2`; tablet sideways or classic
+  monitor = `4:3`; desktop or laptop wallpaper, YouTube cover = `16:9`. "Widescreen" alone is landscape `16:9`; a
+  phone screen is `9:19.5`. For a device set (iPhone + iPad + MacBook), one picture per device in its own ratio. A
+  phone result must come back with `height > width`.
 
 ## 5. Recipe — a short film from a brief
 
@@ -122,7 +123,8 @@ until an engine opens it. Leave both unset unless `get_account` shows a distinct
    `refCreationIds`, the preset from `recommendation.video`, 5–10 s per clip, a scenario that follows the shot rule
    of § 3. The sound comes with the clip; one MP3 as audio reference keeps a soundtrack across clips.
 4. **Review** each clip for identity drift; re-render a clip rather than extending it.
-5. **Finish**: `download_creation` for the masters, then cut locally (ffmpeg).
+5. **Finish**: `download_creation` for the masters (on the hosted server, fetch its `downloadUrl`), then cut locally
+   (ffmpeg).
 
 Budget: price one clip first (`costUsd` on the reply), then multiply by the clip count; check `get_account` before
 the loop.
@@ -154,7 +156,27 @@ the loop.
   carries the reason, the category when the content is prohibited, and the Terms of Use link
   (https://www.2dai.io/terms): give the user both, and do not resubmit the same content.
 
-## 8. Do not
+## 8. TIXI chats and Studio workflows
+
+Both need opt-in scopes the key gets only at mint time: `chats` (TIXI conversations) and `studio` (AI Pro Studio).
+A missing scope means a new key, never a retry. Bot, community and partner keys are refused (`KEY_POLICY_FORBIDDEN`).
+
+- **Chats** — `list_chats` → `get_chat` (texts cut at `maxChars`, 1000 by default; `from=<index>, limit=1,
+  maxChars=0` reads one message in full). A prompt card lists the `creationIds` it made: open them with
+  `get_creation` / `download_creation`. Reading never marks a chat as seen. You cannot write in a chat, create one or
+  change its mode: say so if the user asks. `manage_chat` organises; `delete` only from the trash, one chat per call,
+  only when the user asked.
+- **Studio** — `list_workflows` → `get_workflow` (boxes, the input boxes a run may change, issues, task, recent
+  runs). Before any run: `run_workflow` with `quoteOnly: true` (free), tell the user the price, then run with the
+  `maxCostUsd` they agreed to. `inputs` (`[{ boxId, key, value }]` from `get_workflow`; they also need the `read`
+  scope) apply to this run only. The limit also holds mid-run: a step that would pass it stops the run, uncharged,
+  resumable with a new `maxCostUsd` only if the user agrees. The run tool waits about 45 s, then returns a `runId`:
+  follow it with `check_run`, never start it again (`RUN_IN_PROGRESS` gives the live `runId`). `FOLDER_GONE` = a box files into a deleted collection: the user fixes it
+  in the Studio editor (`viewUrl`); you cannot edit a workflow.
+- **Tasks** — `manage_task` creates a task ON by default; it then spends on its own schedule within its daily cap
+  (not the key's cap): tell the user, and create it off (`enabled: false`) when they only want to prepare it.
+
+## 9. Do not
 
 - Probe presets or durations by submitting — read them from `get_account`.
 - Pass more than 6 `refCreationIds`, or `imageModel` / `videoModel: "next"` while `get_account` shows it closed —
@@ -164,4 +186,6 @@ the loop.
   `standard` / `photo` / `widescreen` / `ultrawide` dimensions are landscape monitor formats.
 - Generate finals at `ultimate` while iterating; iterate at `max` (images) or `fast` at 1 or 5 s (video tests).
 - Assume every image costs the `fast` price ($0.06 today): reference tools at `ultra` / `ultimate` cost several times more.
-- Store the API key anywhere but the MCP env; the key is what spends the credit.
+- Run a Studio workflow without a quote and a `maxCostUsd` the user agreed to, or start a run again while one is live.
+- Store the API key anywhere but the MCP app's config (the `env` block locally, the header on the hosted server);
+  the key is what spends the credit.

@@ -9,7 +9,7 @@ export const registerGetLock: RegisterTool = (server, ctx) => {
       description:
         'Read-only view of the account\'s staking lock: none, active (with time remaining), or ' +
         'expiring-soon (under 24 hours left). Needs the opt-in "finance" scope on the API key ' +
-        '(enabled in the dashboard\'s key settings). Locks are managed in the dashboard, never here.',
+        '(ticked when the key is minted; scopes cannot be added later). Locks are managed in the dashboard, never here.',
       annotations: { readOnlyHint: true, openWorldHint: true },
     },
     async (extra) => guard(async () => {

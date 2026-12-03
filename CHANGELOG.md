@@ -1,5 +1,64 @@
 # Changelog
 
+## 2.6.0 (2026-12-02)
+
+TIXI chats and AI Pro Studio come to the MCP (12 new tools, 37 in all); the hosted server answers at
+`https://mcp.2dai.io` and also takes the key as `x-api-key`; the default API address moves to `https://api.2dai.io`.
+The 25 existing tool schemas do not change. Requires `2dai-cloud-sdk` 3.6.0 and a server with the `/v1/chats` and
+`/v1/studio` routes.
+
+New tools (two new opt-in key scopes, `chats` and `studio`, each with the usual verb; scopes are fixed at mint, so
+these tools need a new key):
+
+- TIXI chats — `list_chats`, `get_chat` (`chats` + `read`), `manage_chat` (`chats` + `manage`): list, search, read
+  and organise your conversations with TIXI (rename, favourite, file, trash, restore, delete for good from the trash,
+  one per call). Read and organise only: never a message written, a chat created or its mode / NSFW changed; a read
+  does not mark the chat as seen. `get_chat` cuts texts at `maxChars` (1000 by default) and lists the `creationIds` of
+  each prompt card, never an image.
+- Studio — `list_workflows`, `get_workflow`, `check_run`, `list_tasks` (`studio` + `read`), `manage_workflow`
+  (`studio` + `manage`), `run_workflow`, `cancel_run` (`studio` + `generate`; a quote only needs `read`),
+  `manage_task` (`generate` to create, turn on or change what a task runs; `manage` to turn off, rename, delete):
+  - `get_workflow` is a readable summary (boxes, input boxes, issues, task, recent runs), never the raw graph;
+  - `run_workflow` quotes for free (`quoteOnly`), and a run needs `maxCostUsd` (refused uncharged above it); it
+    waits like `generate_*`, then returns the `runId` for `check_run`; `maxCostUsd` also stops a run mid-way
+    (`check_run` says so); `resumeRunId` re-runs what failed, with its own `maxCostUsd`;
+  - a task created here is on by default and spends within its own daily cap;
+  - nothing creates, duplicates or edits a workflow graph.
+- `manage_item_folders` (`kind: "chats" | "studio"`): the chat folders and Studio folders.
+- `get_account` adds a Studio line and `studio` (open or not, workflows, tasks, live runs) for a key with the
+  `studio` scope.
+- Errors: a missing `chats` / `studio` scope says to mint a new key with it; `KEY_POLICY_FORBIDDEN` (bot, community
+  and partner keys are refused on chats, Studio and wallet data), `RUN_IN_PROGRESS` (with the live `runId`),
+  `COST_ABOVE_MAX`, `FOLDER_GONE` (fixed in the Studio editor), `TURN_IN_PROGRESS`, `STUDIO_PAUSED` and the not-found
+  codes get their own sentence; `NOT_IN_TRASH` names the right tool.
+- Server instructions: a CHATS and a STUDIO paragraph.
+- Docs: README tools table and « TIXI chats and Studio » section, `skills/2dai/SKILL.md` § 8, new wiki pages
+  « TIXI chats » and « Studio », Tools Reference, scopes and errors; 37 tools everywhere.
+- Every tool schema stays plain (no union, nullable or type array; `"none"` means no folder); a test enforces it.
+
+Hosted server and API address:
+
+- Hosted address: `https://mcp.2dai.io` (port 443, root path). `https://mcp.2dai.io/mcp` and the old
+  `https://mcp.2dai.io:800/mcp` keep working.
+- Hosted auth: `Authorization: Bearer <key>`, or `x-api-key: <key>` (new) for apps that can only set a named header.
+  A bare `2dai_sk_…` key in `Authorization` is accepted too. A request with neither gets 401.
+- Opening `https://mcp.2dai.io` in a browser returns a short JSON card (name, version, how to connect, docs link)
+  instead of an MCP error. Other paths answer 404.
+- API address: `TWODAI_PUBLIC_API_BASE` (the origin of `downloadUrl`) defaults to `https://api.2dai.io`, and
+  `TWODAI_API_BASE` falls back to the `2dai-cloud-sdk` default, which 3.6.0 moves there too. The old
+  `https://dapp.2dai.io:444` keeps working, so a `downloadUrl` handed out before stays valid.
+- Error texts: a rejected key says to check the key your app sends (`Authorization: Bearer` or `x-api-key` on the
+  hosted server, `TWODAI_API_KEY` for the local server), not only `TWODAI_API_KEY`. A missing `finance` scope says to
+  mint a key with it, since scopes are fixed when a key is minted; the three wallet tool descriptions say the same.
+- Docs: hosted first, local second, with one exact hosted setup per app — Claude Code, Claude custom connectors,
+  Claude Desktop through `mcp-remote`, Cursor · Grok Build, VS Code + GitHub Copilot, Codex, Gemini CLI, Cline, Devin
+  Desktop (formerly Windsurf), n8n, and more in the wiki. The shared `"type": "streamable-http"` JSON is gone: Cline
+  rejects it, and Claude Desktop skips `url` entries. `skills/2dai/SKILL.md`: a phone wallpaper or lock screen is
+  `9:19.5`, a story / Reels / TikTok `9:16`.
+
+Existing setups need no change. Reconnect the MCP in the host after the update (a running session keeps the old
+descriptions).
+
 ## 2.5.0 (2026-11-17)
 
 The Terms of Use and every 2DAI link, and refusals that say why. No tool schema change. Requires `2dai-cloud-sdk`
