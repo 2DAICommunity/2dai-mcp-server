@@ -1,5 +1,21 @@
 # Changelog
 
+## 2.7.1 (2026-12-07)
+
+Fixes in the duplicate-submit replies of the `generate_*` tools; still 37 tools, same names and schemas. Requires
+`2dai-cloud-sdk` ^3.7.1.
+
+- **A duplicate whose first job already ended says so.** A retry of the same call within the idempotency window,
+  after the first job failed or was cancelled, used to answer only « Generation … ended as "failed" … try again
+  soon ». The reply now adds that no new job was started, nothing was charged again, and that the same call stays
+  refused for up to the window (30 s by default); its structured content carries `queueId`, `status` and
+  `duplicate: true`.
+- **A queued duplicate (`wait: false`) no longer claims `status: "pending"`**: it was never read. The reply keeps
+  `queueId` and `duplicate: true`; `check_generation` gives the real state.
+- **Without its own token (`TWODAI_IDEMPOTENCY_WINDOW_MS=0`) a call never follows the server's own match.** That match
+  could be another request sent at the same moment; the 409 `IDEMPOTENT_RETRY` is now an error reply, as in 2.6.0.
+  The default setting (a token per call) is unchanged.
+
 ## 2.7.0 (2026-12-06)
 
 A paid generation is never lost or charged twice, one request per batch poll, colours on Cloud folder groups, a

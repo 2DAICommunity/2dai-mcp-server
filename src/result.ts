@@ -284,7 +284,8 @@ export function outcomeSuffix(state: Pick<QueueState, 'error' | 'errorMessage'>)
   return /[.!?]$/.test(text) ? `: ${text}` : `: ${text}.`;
 }
 
-/** The error reply of a generation that ended without an output. */
-export function endedResult(state: QueueState): CallToolResult {
-  return fail(new Error(`Generation ${state.queueId} ended as "${state.status}"${outcomeSuffix(state)}`));
+/** The error reply of a generation that ended without an output; `extra` adds a sentence and structured fields. */
+export function endedResult(state: QueueState, extra?: { note: string; data: Record<string, unknown> }): CallToolResult {
+  const res = fail(new Error(`Generation ${state.queueId} ended as "${state.status}"${outcomeSuffix(state)}${extra?.note ?? ''}`));
+  return extra ? { ...res, structuredContent: { queueId: state.queueId, status: state.status, ...extra.data } } : res;
 }
