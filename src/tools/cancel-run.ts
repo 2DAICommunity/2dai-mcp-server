@@ -1,7 +1,8 @@
 import { z } from 'zod';
 import type { RegisterTool } from './types.js';
-import { guard, ok } from '../result.js';
-import { ID32, runDetail } from './studio-shared.js';
+import { handler, ok } from '../result.js';
+import { ID32 } from './args.js';
+import { runDetail } from './studio-shared.js';
 
 export const registerCancelRun: RegisterTool = (server, ctx) => {
   server.registerTool(
@@ -17,8 +18,8 @@ export const registerCancelRun: RegisterTool = (server, ctx) => {
       },
       annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true },
     },
-    async (args, extra) => guard(async () => {
-      const r = await ctx.client.studio.runs.cancel(args.runId, extra.signal);
+    handler(ctx, async (args, rc) => {
+      const r = await rc.client.studio.runs.cancel(args.runId, rc.signal);
       return ok(
         `Stop requested for run ${r.runId}: it ends after the current step (status ${r.status}); queued steps are refunded. $${r.netCostUsd.toFixed(2)} charged so far.`,
         runDetail(r),

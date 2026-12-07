@@ -1,7 +1,19 @@
 import { z } from 'zod';
 import { ApiError } from '2dai-cloud-sdk';
 import type { RegisterTool } from './types.js';
-import { guard, ok, fail } from '../result.js';
+import { handler, ok } from '../result.js';
+
+/** NOT_PENDING: the job left the queue; say whether it is still rendering or already over. */
+function tooLate(err: ApiError): Error {
+  const status = typeof err.details.status === 'string' ? err.details.status : undefined;
+  const running = status === 'processing' || status === 'inProgress';
+  return new Error(
+    `Too late to cancel — this generation is already ${status ?? 'past the queue'}. ` +
+    (running
+      ? 'Let it finish and collect it with check_generation; if it fails on its own, the charge is refunded automatically.'
+      : 'It already reached a final state — check_generation shows the outcome.'),
+  );
+}
 
 export const registerCancelGeneration: RegisterTool = (server, ctx) => {
   server.registerTool(
@@ -18,23 +30,12 @@ export const registerCancelGeneration: RegisterTool = (server, ctx) => {
       },
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
     },
-    async (args, extra) => guard(async () => {
+    handler(ctx, async (args, rc) => {
       try {
-        const res = await ctx.client.queue.cancel(args.queueId, extra.signal);
+        const res = await rc.client.queue.cancel(args.queueId, rc.signal);
         return ok('Cancelled — the charge was refunded and the queue slot released.', res);
       } catch (err) {
-        if (err instanceof ApiError && err.code === 'NOT_PENDING') {
-          const status = typeof (err.details as { status?: unknown })?.status === 'string'
-            ? (err.details as { status: string }).status
-            : undefined;
-          const running = status === 'processing' || status === 'inProgress';
-          return fail(new Error(
-            `Too late to cancel — this generation is already ${status ?? 'past the queue'}. ` +
-            (running
-              ? 'Let it finish and collect it with check_generation; if it fails on its own, the charge is refunded automatically.'
-              : 'It already reached a final state — check_generation shows the outcome.'),
-          ));
-        }
+        if (err instanceof ApiError && err.code === 'NOT_PENDING') throw tooLate(err);
         throw err;
       }
     }),

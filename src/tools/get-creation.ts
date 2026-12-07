@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import type { RegisterTool } from './types.js';
-import { guard, ok, fail } from '../result.js';
+import { handler, ok } from '../result.js';
 import { fullRow } from './rows.js';
 
 /** Single-creation lookup. list_creations pages the library, but there was no
@@ -28,9 +28,8 @@ export const registerGetCreation: RegisterTool = (server, ctx) => {
       },
       annotations: { readOnlyHint: true, openWorldHint: true },
     },
-    async (args, extra) => guard(async () => {
-      const c = await ctx.client.creations.get(args.creationId, extra.signal);
-      if (!c) return fail(new Error(`Creation ${args.creationId} not found or not visible to this key.`));
+    handler(ctx, async (args, rc) => {
+      const c = await rc.client.creations.get(args.creationId, rc.signal);
       const blurb = c.description ? (c.description.length > 120 ? c.description.slice(0, 119).trimEnd() + '…' : c.description) : '';
       return ok(
         `Creation ${c.creationId}${blurb ? ` — ${blurb}` : ''}. Full prompt and description are in the JSON block.`,

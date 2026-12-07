@@ -69,8 +69,8 @@ until an engine opens it. Leave both unset unless `get_account` shows a distinct
   speaking character follows) — it counts as one more reference.
 - **`high` at 5 s** is the recommended shot where the tier opens it; `ultimate` only for a final master you will not
   re-render.
-- **Video styles and TIXI**: every video style except `raw` (and `auto`) runs TIXI on the prompt and cannot switch
-  it off (the style guidance only exists through that rewrite). `style: "raw"` = your prompt verbatim; add
+- **Video styles and TIXI**: every video style except `raw` — `auto`, the default, included — runs TIXI on the
+  prompt and cannot switch it off (the style guidance only exists through that rewrite). `style: "raw"` = your prompt verbatim; add
   `enhance: true` to have TIXI write the full brief (shots, pictures, sound) from a short idea, and start the
   prompt with `tixi ` for a thinking pass (the word is dropped from what TIXI reads).
 - **Writing a `raw` clip** — the shape TIXI follows: the first frame is the opening
@@ -83,7 +83,11 @@ until an engine opens it. Leave both unset unless `get_account` shows a distinct
   and dynamics; on-screen text only when asked, in quotes.
 - A clip renders for minutes, a long one several minutes: `generate_video` usually returns a `queueId`; poll with
   `check_generation` — pass `queueIds` (up to 25) to poll a whole batch of shots in one call. `cancel_generation`
-  refunds a still-waiting job. Never submit again to retry: it would be charged twice.
+  refunds a still-waiting job. Never submit again to retry: it would be charged twice (a repeat within 30 s is caught
+  and answers with the first job, « charged once », but later it is a new charge). A reply that says the server
+  « stopped following it » (a status read failed, or the hosted server restarted) is not an error: the job keeps
+  running — collect it with `check_generation` and its `queueId`. In a batch, « could not be read » (`status:
+  "unknown"`) means ask again, never that the job failed.
 - **Price** — video is priced on render time, which grows faster than the length (8 s ≈ 1.7–2.2×, 10 s ≈ 2.2–3.4×,
   20 s ≈ 6–12× the 5 s price, higher presets at the top of each range), +5 % per reference after the first frame,
   the audio reference included. `auto` draws the preset, so two "identical" calls can cost differently — pin the
@@ -93,7 +97,7 @@ until an engine opens it. Leave both unset unless `get_account` shows a distinct
 
 ## 4. Prompts
 
-- Prompt length follows the account's tier: **1,500 characters as a Guest, 8,000 at Supporter, 20,000 at Founder** — read the exact cap from `get_account` → `promptMaxChars` (and `promptMaxCharsNext` for the tier that raises it) and write to fit; a longer `prompt` is refused with `PROMPT_TOO_LONG` before any charge, a longer `negativePrompt` is truncated to the cap.
+- Prompt length follows the account's tier: **1,500 characters as a Guest, 3,000 at Explorer, 4,000 at Holder, 6,000 at Believer, 8,000 at Supporter, 20,000 at Founder** — read the exact cap from `get_account` → `promptMaxChars` (and `promptMaxCharsNext` for the tier that raises it) and write to fit; a longer `prompt` is refused with `PROMPT_TOO_LONG` before any charge, a longer `negativePrompt` is truncated to the cap.
 - Listing rows shorten `prompt` and `description` (ellipsis + `promptTruncated` flag); `get_creation` returns the
   full text — use it to re-read a prompt before replaying it with a variant.
 - Every referenced creation is checked at submit: an id that is unknown, in the trash, deleted, or not visible to
@@ -150,8 +154,9 @@ the loop.
   `viewUrl` for review — do not retry, do not call it a failure.
 - A prompt the platform judges explicit makes the result explicit by design, even when the picture looks tame:
   the rating follows the request as much as the pixels.
-- The only rejection of an output is the platform ceiling (`NSFW_MAX_EXCEEDED` → readable `errorMessage`): the
-  output is discarded, nothing is charged, and a reworded prompt is the way forward.
+- An output is discarded only above the platform ceiling (`NSFW_MAX_EXCEEDED`: rated 1.0, or from 0.8 when the
+  user turned Block NSFW on) or when the rating service gives no verdict (`VISION_UNAVAILABLE`): nothing is charged,
+  the reply carries a readable `errorMessage`, and a reworded prompt (or a later retry) is the way forward.
 - A refusal at submit (`NSFW_REJECTED` on a prompt or an upload, `NSFW_REFS_BLOCKED` on a reference) is uncharged and
   carries the reason, the category when the content is prohibited, and the Terms of Use link
   (https://www.2dai.io/terms): give the user both, and do not resubmit the same content.
@@ -171,10 +176,12 @@ A missing scope means a new key, never a retry. Bot, community and partner keys 
   `maxCostUsd` they agreed to. `inputs` (`[{ boxId, key, value }]` from `get_workflow`; they also need the `read`
   scope) apply to this run only. The limit also holds mid-run: a step that would pass it stops the run, uncharged,
   resumable with a new `maxCostUsd` only if the user agrees. The run tool waits about 45 s, then returns a `runId`:
-  follow it with `check_run`, never start it again (`RUN_IN_PROGRESS` gives the live `runId`). `FOLDER_GONE` = a box files into a deleted collection: the user fixes it
+  follow it with `check_run`, never start it again (`RUN_IN_PROGRESS` gives the live `runId`) — also when the reply
+  says this server stopped following it. `FOLDER_GONE` = a box files into a deleted collection: the user fixes it
   in the Studio editor (`viewUrl`); you cannot edit a workflow.
-- **Tasks** — `manage_task` creates a task ON by default; it then spends on its own schedule within its daily cap
-  (not the key's cap): tell the user, and create it off (`enabled: false`) when they only want to prepare it.
+- **Tasks** (from the Holder tier) — `manage_task` creates a task ON by default; it then spends on its own schedule
+  (every N × 10 min, daily at a time, or on each new file in a collection) within its daily cap ($0.10–$1000, $5 by
+  default; not the key's cap): tell the user, and create it off (`enabled: false`) when they only want to prepare it.
 
 ## 9. Do not
 
@@ -182,8 +189,9 @@ A missing scope means a new key, never a retry. Bot, community and partner keys 
 - Pass more than 6 `refCreationIds`, or `imageModel` / `videoModel: "next"` while `get_account` shows it closed —
   both are refused uncharged (`TOO_MANY_REFS`, `*_MODEL_UNAVAILABLE`), but they waste a round-trip.
 - Request a clip length `get_account` does not list (6 / 7 s are retired).
-- Use `4:3` or `3:2` for a phone picture (both are landscape), or `generate_wallpaper` for a phone wallpaper — its
-  `standard` / `photo` / `widescreen` / `ultrawide` dimensions are landscape monitor formats.
+- Use `4:3` or `3:2` for a phone picture (both are landscape). A new phone wallpaper is `generate_image` at `9:19.5`;
+  `generate_wallpaper` only expands an existing creation (to `phonefullscreen` 9:19.5, the portrait, square or
+  landscape sizes).
 - Generate finals at `ultimate` while iterating; iterate at `max` (images) or `fast` at 1 or 5 s (video tests).
 - Assume every image costs the `fast` price ($0.06 today): reference tools at `ultra` / `ultimate` cost several times more.
 - Run a Studio workflow without a quote and a `maxCostUsd` the user agreed to, or start a run again while one is live.

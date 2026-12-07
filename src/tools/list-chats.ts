@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import type { RegisterTool } from './types.js';
-import { guard, ok } from '../result.js';
-import { chatRow } from './studio-shared.js';
+import { handler, ok } from '../result.js';
+import { chatRow } from './chat-rows.js';
 
 const MODES = ['free', 'image', 'video'] as const;
 const SORTS = ['last-message', 'updated', 'created', 'az', 'trashed-at'] as const;
@@ -29,13 +29,12 @@ export const registerListChats: RegisterTool = (server, ctx) => {
       },
       annotations: { readOnlyHint: true, openWorldHint: true },
     },
-    async (args, extra) => guard(async () => {
-      const page = await ctx.client.chats.list({ ...args, signal: extra.signal });
-      const rows = page.chats.map(chatRow);
+    handler(ctx, async (args, rc) => {
+      const page = await rc.client.chats.list({ ...args, signal: rc.signal });
       return ok(
-        `${rows.length} of ${page.total} chat(s), page ${page.page}${page.hasMore ? ' — more available, ask for the next page' : ''}. ` +
+        `${page.chats.length} of ${page.total} chat(s), page ${page.page}${page.hasMore ? ' — more available, ask for the next page' : ''}. ` +
         `Account: ${page.counts.active} active, ${page.counts.trashed} in the trash.`,
-        { chats: rows, total: page.total, page: page.page, hasMore: page.hasMore, counts: page.counts },
+        { chats: page.chats.map(chatRow), total: page.total, page: page.page, hasMore: page.hasMore, counts: page.counts },
       );
     }),
   );

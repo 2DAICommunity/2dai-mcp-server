@@ -1,12 +1,33 @@
 import { z } from 'zod';
-import type { ItemFolderPatch } from '2dai-cloud-sdk';
+import type {
+  ChatFolder, ChatFolderDeleteResult, ItemFolderPatch, ItemFoldersNamespace, WorkflowFolder, WorkflowFolderDeleteResult,
+} from '2dai-cloud-sdk';
+import type { RequestContext } from '../context.js';
 import type { RegisterTool } from './types.js';
-import { guard, ok } from '../result.js';
-import { FOLDER_COLORS } from './studio-shared.js';
+import { handler, ok } from '../result.js';
+import { compact, FOLDER_COLORS } from './args.js';
 
 const KINDS = ['chats', 'studio'] as const;
 const ACTIONS = ['list', 'create', 'update', 'reorder', 'delete'] as const;
 const ITEMS = ['keep', 'trash'] as const;
+
+type AnyFolder = ChatFolder | WorkflowFolder;
+type Kind = {
+  ns: ItemFoldersNamespace<AnyFolder, ChatFolderDeleteResult | WorkflowFolderDeleteResult>;
+  idKey: 'chatFolderId' | 'workflowFolderId';
+  idsKey: 'chatFolderIds' | 'workflowFolderIds';
+  label: string;
+};
+
+/** What differs between the two kinds: the SDK namespace, the id fields and the wording. */
+function kindOf(kind: typeof KINDS[number], rc: RequestContext): Kind {
+  return kind === 'chats'
+    ? { ns: rc.client.chats.folders, idKey: 'chatFolderId', idsKey: 'chatFolderIds', label: 'chat folder' }
+    : { ns: rc.client.studio.folders, idKey: 'workflowFolderId', idsKey: 'workflowFolderIds', label: 'Studio folder' };
+}
+
+/** The folder's id, whichever kind it is. */
+const folderId = (f: object, idKey: Kind['idKey']): unknown => (f as Record<string, unknown>)[idKey];
 
 export const registerManageItemFolders: RegisterTool = (server, ctx) => {
   server.registerTool(
@@ -35,49 +56,44 @@ export const registerManageItemFolders: RegisterTool = (server, ctx) => {
       },
       annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true },
     },
-    async (args, extra) => guard(async () => {
+    handler(ctx, async (args, rc) => {
       const chats = args.kind === 'chats';
-      const ns = chats ? ctx.client.chats.folders : ctx.client.studio.folders;
-      const idKey = chats ? 'chatFolderId' : 'workflowFolderId';
+      const { ns, idKey, idsKey, label } = kindOf(args.kind, rc);
       const wrongKey = chats ? args.workflowFolderId !== undefined || args.workflowFolderIds !== undefined
         : args.chatFolderId !== undefined || args.chatFolderIds !== undefined;
-      if (wrongKey) throw new Error(`kind "${args.kind}" uses ${idKey}${chats ? ' / chatFolderIds' : ' / workflowFolderIds'}.`);
+      if (wrongKey) throw new Error(`kind "${args.kind}" uses ${idKey} / ${idsKey}.`);
       const id = chats ? args.chatFolderId : args.workflowFolderId;
-      const label = chats ? 'chat folder' : 'Studio folder';
-      const row = (f: any) => ({ [idKey]: f[idKey], title: f.title, color: f.color, sortIndex: f.sortIndex });
+      const row = (f: AnyFolder) => ({ [idKey]: folderId(f, idKey), title: f.title, color: f.color, sortIndex: f.sortIndex });
 
-      if (args.action === 'list') {
-        const { folders, max } = await ns.list(extra.signal);
-        return ok(`${folders.length} ${label}(s) (max ${max}), in the manual order.`, { folders: folders.map(row), max });
-      }
-      if (args.action === 'create') {
-        if (!args.title?.trim()) throw new Error('create needs a "title".');
-        const f = await ns.create({ title: args.title, ...(args.color ? { color: args.color } : {}) }, extra.signal);
-        return ok(`${label[0]!.toUpperCase()}${label.slice(1)} created. ${idKey} ${(f as any)[idKey]}.`, row(f));
-      }
-      if (args.action === 'reorder') {
-        const ids = chats ? args.chatFolderIds : args.workflowFolderIds;
-        if (!ids?.length) throw new Error(`reorder needs ${chats ? 'chatFolderIds' : 'workflowFolderIds'}.`);
-        const folders = await ns.reorder(ids, extra.signal);
-        return ok('Folders reordered.', { folders: folders.map(row) });
+      switch (args.action) {
+        case 'list': {
+          const { folders, max } = await ns.list(rc.signal);
+          return ok(`${folders.length} ${label}(s) (max ${max}), in the manual order.`, { folders: folders.map(row), max });
+        }
+        case 'create': {
+          if (!args.title?.trim()) throw new Error('create needs a "title".');
+          const f = await ns.create(compact({ title: args.title, color: args.color }), rc.signal);
+          return ok(`${label[0]!.toUpperCase()}${label.slice(1)} created. ${idKey} ${folderId(f, idKey)}.`, row(f));
+        }
+        case 'reorder': {
+          const ids = chats ? args.chatFolderIds : args.workflowFolderIds;
+          if (!ids?.length) throw new Error(`reorder needs ${idsKey}.`);
+          return ok('Folders reordered.', { folders: (await ns.reorder(ids, rc.signal)).map(row) });
+        }
       }
       if (!id) throw new Error(`${args.action} needs "${idKey}" (action "list").`);
       if (args.action === 'update') {
-        const patch: ItemFolderPatch = {};
-        if (args.title) patch.title = args.title;
-        if (args.color) patch.color = args.color;
-        if (args.sortIndex !== undefined) patch.sortIndex = args.sortIndex;
+        const patch: ItemFolderPatch = compact({ title: args.title, color: args.color, sortIndex: args.sortIndex });
         if (!Object.keys(patch).length) throw new Error('update needs title, color and/or sortIndex.');
-        const f = await ns.update(id, patch, extra.signal);
-        return ok('Folder updated.', row(f));
+        return ok('Folder updated.', row(await ns.update(id, patch, rc.signal)));
       }
-      const res: any = await ns.delete(id, { ...(args.items ? { items: args.items } : {}), signal: extra.signal });
-      const trashedIds = chats ? res.trashedChatIds : res.trashedWorkflowIds;
+      const res = await ns.delete(id, { ...compact({ items: args.items }), signal: rc.signal });
+      const trashedIds = 'trashedChatIds' in res ? res.trashedChatIds : res.trashedWorkflowIds;
       return ok(
         `Folder deleted. ${res.cleared} item(s) left it${res.trashed ? `, ${res.trashed} sent to the trash (restorable)` : ' (back to no folder)'}` +
         `${res.skipped ? `, ${res.skipped} skipped (TIXI was replying; back to no folder)` : ''}.`,
-        { [idKey]: res[idKey], deleted: true, cleared: res.cleared, trashed: res.trashed, skipped: res.skipped, ...(trashedIds?.length ? { trashedIds } : {}) },
+        { [idKey]: folderId(res, idKey), deleted: true, cleared: res.cleared, trashed: res.trashed, skipped: res.skipped, ...(trashedIds?.length ? { trashedIds } : {}) },
       );
-    }, { action: args.action }),
+    }, (args) => ({ action: args.action })),
   );
 };

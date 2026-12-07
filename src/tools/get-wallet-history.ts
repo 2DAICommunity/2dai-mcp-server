@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import type { RegisterTool } from './types.js';
-import { guard, ok } from '../result.js';
+import { handler, ok } from '../result.js';
+import { compact } from './args.js';
 
 const KINDS = ['transactions', 'balance', 'credit', 'sources'] as const;
 
@@ -24,47 +25,30 @@ export const registerGetWalletHistory: RegisterTool = (server, ctx) => {
       },
       annotations: { readOnlyHint: true, openWorldHint: true },
     },
-    async (args, extra) => guard(async () => {
-      if (args.kind === 'transactions') {
-        const res = await ctx.client.finance.transactions({
-          ...(args.limit !== undefined ? { limit: args.limit } : {}),
-          ...(args.page !== undefined ? { page: args.page } : {}),
-          signal: extra.signal,
-        });
-        return ok(
-          `${res.transactions.length} transaction(s) (page ${res.page})${res.hasMore ? ' — more available, ask for the next page' : ''}.`,
-          res as unknown as Record<string, unknown>,
-        );
+    handler(ctx, async (args, rc) => {
+      const finance = rc.client.finance;
+      switch (args.kind) {
+        case 'transactions': {
+          const res = await finance.transactions({ ...compact({ limit: args.limit, page: args.page }), signal: rc.signal });
+          return ok(`${res.transactions.length} transaction(s) (page ${res.page})${res.hasMore ? ' — more available, ask for the next page' : ''}.`, res);
+        }
+        case 'balance': {
+          const res = await finance.balanceHistory({ ...compact({ limit: args.limit }), signal: rc.signal });
+          return ok(`$2DAI balance ${res.currentBalance.toLocaleString('en-US')} — ${res.points.length} history point(s) in the window.`, res);
+        }
+        case 'credit': {
+          const res = await finance.creditHistory({ ...compact({ limit: args.limit }), signal: rc.signal });
+          return ok(`Credit $${res.currentCredit.toFixed(2)} — ${res.points.length} history point(s) in the window.`, res);
+        }
+        case 'sources': {
+          const res = await finance.creditSources({ ...compact({ days: args.days }), signal: rc.signal });
+          return ok(
+            `Last ${res.days}d: +$${res.accruedUsd.toFixed(2)} accrued, +$${res.bonusesUsd.toFixed(2)} bonuses, ` +
+            `+$${res.swappedUsd.toFixed(2)} swapped in, -$${res.spentUsd.toFixed(2)} spent on generations.`,
+            res,
+          );
+        }
       }
-      if (args.kind === 'balance') {
-        const res = await ctx.client.finance.balanceHistory({
-          ...(args.limit !== undefined ? { limit: args.limit } : {}),
-          signal: extra.signal,
-        });
-        return ok(
-          `$2DAI balance ${res.currentBalance.toLocaleString('en-US')} — ${res.points.length} history point(s) in the window.`,
-          res as unknown as Record<string, unknown>,
-        );
-      }
-      if (args.kind === 'credit') {
-        const res = await ctx.client.finance.creditHistory({
-          ...(args.limit !== undefined ? { limit: args.limit } : {}),
-          signal: extra.signal,
-        });
-        return ok(
-          `Credit $${res.currentCredit.toFixed(2)} — ${res.points.length} history point(s) in the window.`,
-          res as unknown as Record<string, unknown>,
-        );
-      }
-      const res = await ctx.client.finance.creditSources({
-        ...(args.days !== undefined ? { days: args.days } : {}),
-        signal: extra.signal,
-      });
-      return ok(
-        `Last ${res.days}d: +$${res.accruedUsd.toFixed(2)} accrued, +$${res.bonusesUsd.toFixed(2)} bonuses, ` +
-        `+$${res.swappedUsd.toFixed(2)} swapped in, -$${res.spentUsd.toFixed(2)} spent on generations.`,
-        res as unknown as Record<string, unknown>,
-      );
     }),
   );
 };

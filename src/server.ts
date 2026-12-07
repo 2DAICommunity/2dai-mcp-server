@@ -3,46 +3,10 @@ import type { Client } from '2dai-cloud-sdk';
 import type { Config } from './config.js';
 import { VERSION, type ToolContext } from './context.js';
 import { TERMS_URL } from './errors.js';
-import { registerGetAccount } from './tools/get-account.js';
-import { registerGenerateImage } from './tools/generate-image.js';
-import { registerGenerateWithRefs } from './tools/generate-with-refs.js';
-import { registerGenerateVideo } from './tools/generate-video.js';
-import { registerGenerateSimilar } from './tools/generate-similar.js';
-import { registerGenerateWallpaper } from './tools/generate-wallpaper.js';
-import { registerGenerateArtisticStyle } from './tools/generate-artistic-style.js';
-import { registerListArtisticStyles } from './tools/list-artistic-styles.js';
-import { registerCheckGeneration } from './tools/check-generation.js';
-import { registerCancelGeneration } from './tools/cancel-generation.js';
-import { registerUploadImage } from './tools/upload-image.js';
-import { registerUploadAudio } from './tools/upload-audio.js';
-import { registerDownloadCreation } from './tools/download-creation.js';
-import { registerGetCreation } from './tools/get-creation.js';
-import { registerListCreations } from './tools/list-creations.js';
-import { registerBrowseFeed } from './tools/browse-feed.js';
-import { registerListFolders } from './tools/list-folders.js';
-import { registerManageFolder } from './tools/manage-folder.js';
-import { registerOrganiseCreation } from './tools/organise-creation.js';
-import { registerPublishCreation } from './tools/publish-creation.js';
-import { registerGetStats } from './tools/get-stats.js';
-import { registerGetWalletStatus } from './tools/get-wallet-status.js';
-import { registerGetLock } from './tools/get-lock.js';
-import { registerGetWalletHistory } from './tools/get-wallet-history.js';
-import { registerGetTokenPrice } from './tools/get-token-price.js';
-import { registerListChats } from './tools/list-chats.js';
-import { registerGetChat } from './tools/get-chat.js';
-import { registerManageChat } from './tools/manage-chat.js';
-import { registerListWorkflows } from './tools/list-workflows.js';
-import { registerGetWorkflow } from './tools/get-workflow.js';
-import { registerManageWorkflow } from './tools/manage-workflow.js';
-import { registerRunWorkflow } from './tools/run-workflow.js';
-import { registerCheckRun } from './tools/check-run.js';
-import { registerCancelRun } from './tools/cancel-run.js';
-import { registerListTasks } from './tools/list-tasks.js';
-import { registerManageTask } from './tools/manage-task.js';
-import { registerManageItemFolders } from './tools/manage-item-folders.js';
+import { TOOLS } from './tools/index.js';
 
-/** How many tools the server registers (the docs say the same number). */
-export const TOOL_COUNT = 37;
+/** How many tools the server registers (the docs and the tests say 37). */
+export const TOOL_COUNT = TOOLS.length;
 
 /** Builds a fully configured MCP server, knowing nothing about how it will be
  *  transported. `index.ts` is the only file aware of stdio; `serve-http.ts`
@@ -51,7 +15,7 @@ export const TOOL_COUNT = 37;
  *  which is what lets the hosted process serve many users concurrently:
  *  every request builds its own client from the header key and its own
  *  server, and both are torn down when the response closes. */
-export function createServer(config: Config, client: Client): McpServer {
+export function createServer(config: Config, client: Client, stopping?: AbortSignal): McpServer {
   const bytesSentence = config.fileAccess === 'none'
     ? 'To hand the user the actual file bytes, call download_creation WITHOUT savePath: this server has no ' +
       'filesystem of yours, so the reply carries `downloadUrl` (GET it with the same Authorization: Bearer ' +
@@ -85,7 +49,8 @@ export function createServer(config: Config, client: Client): McpServer {
         'how to reach 2DAI, its support or its community. ' +
         'SHAPE: the output shape comes only from `aspectRatio` (default square 1:1), never from the prompt — ' +
         'phone wallpaper or lock screen = 9:19.5 (fills a modern phone), story or Reels = 9:16, tablet portrait = 3:4, desktop or laptop = 16:9; "widescreen" alone means ' +
-        'landscape 16:9, and 4:3 / 3:2 are landscape, never a phone. generate_wallpaper dimensions are landscape only. ' +
+        'landscape 16:9, and 4:3 / 3:2 are landscape, never a phone. generate_wallpaper only expands an existing creation ' +
+        '(landscape, square and portrait sizes, phonefullscreen = 9:19.5); a new phone wallpaper is generate_image at 9:19.5. ' +
         'CHANNELS: generate_image and generate_video run on the default channel; "next" (imageModel / videoModel) is ' +
         'the channel kept for the next engine. Leave it unset unless get_account shows a distinct engine on it — a ' +
         'closed channel is refused, uncharged. Lengths, presets, reference caps and sound follow the engine behind the ' +
@@ -110,45 +75,8 @@ export function createServer(config: Config, client: Client): McpServer {
     },
   );
 
-  const ctx: ToolContext = { client, config };
-
-  registerGetAccount(server, ctx);
-  registerGenerateImage(server, ctx);
-  registerGenerateWithRefs(server, ctx);
-  registerGenerateVideo(server, ctx);
-  registerGenerateSimilar(server, ctx);
-  registerGenerateWallpaper(server, ctx);
-  registerGenerateArtisticStyle(server, ctx);
-  registerCheckGeneration(server, ctx);
-  registerCancelGeneration(server, ctx);
-  registerUploadImage(server, ctx);
-  registerUploadAudio(server, ctx);
-  registerDownloadCreation(server, ctx);
-  registerGetCreation(server, ctx);
-  registerListCreations(server, ctx);
-  registerBrowseFeed(server, ctx);
-  registerListFolders(server, ctx);
-  registerListArtisticStyles(server, ctx);
-  registerManageFolder(server, ctx);
-  registerOrganiseCreation(server, ctx);
-  registerPublishCreation(server, ctx);
-  registerGetStats(server, ctx);
-  registerGetWalletStatus(server, ctx);
-  registerGetLock(server, ctx);
-  registerGetWalletHistory(server, ctx);
-  registerGetTokenPrice(server, ctx);
-  registerListChats(server, ctx);
-  registerGetChat(server, ctx);
-  registerManageChat(server, ctx);
-  registerListWorkflows(server, ctx);
-  registerGetWorkflow(server, ctx);
-  registerManageWorkflow(server, ctx);
-  registerRunWorkflow(server, ctx);
-  registerCheckRun(server, ctx);
-  registerCancelRun(server, ctx);
-  registerListTasks(server, ctx);
-  registerManageTask(server, ctx);
-  registerManageItemFolders(server, ctx);
+  const ctx: ToolContext = { client, config, ...(stopping ? { stopping } : {}) };
+  for (const register of TOOLS) register(server, ctx);
 
   return server;
 }

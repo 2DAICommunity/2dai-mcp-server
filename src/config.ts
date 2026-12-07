@@ -1,7 +1,7 @@
-/** Environment → validated config. The hosted transport swaps this file out:
- *  everything downstream receives an already-resolved config object and never
- *  reads `process.env` itself, so a per-session OAuth resolver can take its
- *  place without touching a single tool. */
+/** Environment → validated config: `loadConfig` for the stdio server (the key
+ *  comes from TWODAI_API_KEY), `loadHostedConfig` for the hosted one (the key
+ *  comes with each request). Everything downstream receives a resolved config
+ *  object and never reads `process.env` itself. */
 
 /** What the file-path inputs (`upload_image`/`upload_audio` `path`, `download_creation`
  *  `savePath`) may touch. `cwd`: paths resolve against the working directory and must stay
@@ -37,8 +37,8 @@ export interface Config {
 
 export class ConfigError extends Error {}
 
-function intFromEnv(name: string, fallback: number, min: number, max: number): number {
-  const raw = process.env[name];
+function intFromEnv(env: NodeJS.ProcessEnv, name: string, fallback: number, min: number, max: number): number {
+  const raw = env[name];
   if (raw === undefined || raw.trim() === '') return fallback;
   const value = Number(raw);
   if (!Number.isFinite(value) || value < min || value > max) {
@@ -47,8 +47,8 @@ function intFromEnv(name: string, fallback: number, min: number, max: number): n
   return Math.round(value);
 }
 
-function boolFromEnv(name: string, fallback: boolean): boolean {
-  const raw = process.env[name];
+function boolFromEnv(env: NodeJS.ProcessEnv, name: string, fallback: boolean): boolean {
+  const raw = env[name];
   if (raw === undefined || raw.trim() === '') return fallback;
   return !['0', 'false', 'no', 'off'].includes(raw.trim().toLowerCase());
 }
@@ -83,10 +83,10 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     apiKey,
     baseUrl,
     publicApiBase: originFromEnv(env.TWODAI_PUBLIC_API_BASE) ?? baseUrl ?? DEFAULT_PUBLIC_API_BASE,
-    previews: boolFromEnv('TWODAI_PREVIEWS', true),
-    previewMaxSide: intFromEnv('TWODAI_PREVIEW_MAX_SIDE', 512, 64, 2048),
-    waitBudgetMs: intFromEnv('TWODAI_WAIT_BUDGET_MS', 45_000, 0, 600_000),
-    idempotencyWindowMs: intFromEnv('TWODAI_IDEMPOTENCY_WINDOW_MS', 30_000, 0, 300_000),
+    previews: boolFromEnv(env, 'TWODAI_PREVIEWS', true),
+    previewMaxSide: intFromEnv(env, 'TWODAI_PREVIEW_MAX_SIDE', 512, 64, 2048),
+    waitBudgetMs: intFromEnv(env, 'TWODAI_WAIT_BUDGET_MS', 45_000, 0, 600_000),
+    idempotencyWindowMs: intFromEnv(env, 'TWODAI_IDEMPOTENCY_WINDOW_MS', 30_000, 0, 300_000),
     fileAccess: fileAccessFromEnv(env, 'cwd'),
   };
 }
@@ -97,6 +97,11 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
 export interface HostedConfig extends Omit<Config, 'apiKey'> {
   port: number;
   bindHost: string;
+  /** Idle keep-alive of client sockets: longer than the load balancer's (the 2DAI ALB keeps them 4000 s). */
+  keepAliveTimeoutMs: number;
+  /** Open the standalone SSE stream on GET (2.6.0 behaviour). Off by default: this stateless server can never send
+   *  anything on it, so GET answers 405, as the MCP spec allows; TWODAI_HTTP_GET_STREAM=1 brings the stream back. */
+  getStream: boolean;
 }
 
 export function loadHostedConfig(env: NodeJS.ProcessEnv = process.env): HostedConfig {
@@ -115,12 +120,14 @@ export function loadHostedConfig(env: NodeJS.ProcessEnv = process.env): HostedCo
     // The public origin, NOT TWODAI_API_BASE: on mcp.2dai.io that one is the
     // private docker address of the API.
     publicApiBase: originFromEnv(env.TWODAI_PUBLIC_API_BASE) ?? DEFAULT_PUBLIC_API_BASE,
-    previews: boolFromEnv('TWODAI_PREVIEWS', true),
-    previewMaxSide: intFromEnv('TWODAI_PREVIEW_MAX_SIDE', 512, 64, 2048),
-    waitBudgetMs: intFromEnv('TWODAI_WAIT_BUDGET_MS', 45_000, 0, 600_000),
-    idempotencyWindowMs: intFromEnv('TWODAI_IDEMPOTENCY_WINDOW_MS', 30_000, 0, 300_000),
+    previews: boolFromEnv(env, 'TWODAI_PREVIEWS', true),
+    previewMaxSide: intFromEnv(env, 'TWODAI_PREVIEW_MAX_SIDE', 512, 64, 2048),
+    waitBudgetMs: intFromEnv(env, 'TWODAI_WAIT_BUDGET_MS', 45_000, 0, 600_000),
+    idempotencyWindowMs: intFromEnv(env, 'TWODAI_IDEMPOTENCY_WINDOW_MS', 30_000, 0, 300_000),
     fileAccess,
-    port: intFromEnv('TWODAI_HTTP_PORT', 3100, 1, 65_535),
+    port: intFromEnv(env, 'TWODAI_HTTP_PORT', 3100, 1, 65_535),
     bindHost: (env.TWODAI_HTTP_HOST ?? '0.0.0.0').trim() || '0.0.0.0',
+    keepAliveTimeoutMs: intFromEnv(env, 'TWODAI_KEEP_ALIVE_TIMEOUT_MS', 4_010_000, 1_000, 86_400_000),
+    getStream: boolFromEnv(env, 'TWODAI_HTTP_GET_STREAM', false),
   };
 }

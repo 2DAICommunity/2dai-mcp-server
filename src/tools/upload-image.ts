@@ -1,7 +1,8 @@
 import { z } from 'zod';
 import type { RegisterTool } from './types.js';
-import { guard, ok, viewUrlFor } from '../result.js';
-import { resolveReadPath } from '../paths.js';
+import { handler, ok, viewUrlFor } from '../result.js';
+import { compact } from './args.js';
+import { requireSource, uploadSource } from './upload-source.js';
 
 export const registerUploadImage: RegisterTool = (server, ctx) => {
   const hasFs = ctx.config.fileAccess !== 'none';
@@ -14,7 +15,7 @@ export const registerUploadImage: RegisterTool = (server, ctx) => {
         'reference for generation ("use THIS image"). Free, but the file goes through the platform\'s ' +
         'moderation pass — NSFW beyond the account\'s ceiling is rejected. Max 100 MB (Founder tier) — ' +
         'lower tiers cap earlier, the server returns 413 with the account\'s actual max on excess. jpeg/png/webp/gif, ' +
-        'or an mp4/m4v video clip (stored as mp4; accounts allowed to upload videos only — a DRM-protected file is refused with PROTECTED_MEDIA). ' +
+        'or an mp4/m4v video clip (stored as mp4; Holder tier and above — a DRM-protected file is refused with PROTECTED_MEDIA). ' +
         (hasFs
           ? 'Paths must stay inside the working directory unless the server was started with TWODAI_FILE_ACCESS=any. '
           : 'This server has no filesystem: send the bytes as base64, a path is refused. ') +
@@ -32,36 +33,34 @@ export const registerUploadImage: RegisterTool = (server, ctx) => {
       },
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
     },
-    async (args, extra) => guard(async () => {
-      if (!args.path && !args.base64) {
-        throw new Error(hasFs ? 'Provide either "path" or "base64".' : 'Provide "base64" (this server has no filesystem).');
-      }
+    handler(ctx, async (args, rc) => {
+      requireSource(args, rc.config);
       if (args.croppedFromCreationId && args.erasedFromCreationId) {
         throw new Error('croppedFromCreationId and erasedFromCreationId are mutually exclusive.');
       }
-      const extras = {
-        ...(args.filename ? { filename: args.filename } : {}),
-        ...(args.contentType ? { contentType: args.contentType } : {}),
-        ...(args.targetFolderId ? { targetFolderId: args.targetFolderId } : {}),
-        ...(args.croppedFromCreationId ? { croppedFromCreationId: args.croppedFromCreationId } : {}),
-        ...(args.erasedFromCreationId ? { erasedFromCreationId: args.erasedFromCreationId } : {}),
-        signal: extra.signal,
-      };
-      const input = args.path
-        ? { path: await resolveReadPath(args.path, ctx.config), ...extras }
-        : { base64: args.base64!, ...extras };
-      const creation = await ctx.client.uploads.image(input);
+      const source = await uploadSource(args, rc.config);
+      const creation = await rc.client.uploads.image({
+        ...source,
+        ...compact({
+          filename: args.filename,
+          contentType: args.contentType,
+          targetFolderId: args.targetFolderId,
+          croppedFromCreationId: args.croppedFromCreationId,
+          erasedFromCreationId: args.erasedFromCreationId,
+        }),
+        signal: rc.signal,
+      });
       return ok(
         `Uploaded${args.targetFolderId ? ` into folder ${args.targetFolderId}` : ''}. creationId ${creation.creationId} — ` +
-        `pass it as a reference to generate_with_refs or as the inputCreationId of generate_video.`,
+        'pass it as a reference to generate_with_refs or as the inputCreationId of generate_video.',
         {
           creationId: creation.creationId,
           viewUrl: viewUrlFor(creation.creationId),
           cdnId: creation.cdnId,
           width: creation.width,
           height: creation.height,
-          folderId: (creation as any).folderId ?? undefined,
-          nsfwFlagged: (creation as any).nsfwFlagged === true || undefined,
+          folderId: creation.folderId ?? undefined,
+          nsfwFlagged: creation.nsfwFlagged === true || undefined,
         },
       );
     }),

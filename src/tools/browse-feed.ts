@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import type { RegisterTool } from './types.js';
-import { guard, ok } from '../result.js';
+import { handler, ok } from '../result.js';
+import { compact } from './args.js';
 import { slimRow } from './rows.js';
 
 export const registerBrowseFeed: RegisterTool = (server, ctx) => {
@@ -21,17 +22,15 @@ export const registerBrowseFeed: RegisterTool = (server, ctx) => {
       },
       annotations: { readOnlyHint: true, openWorldHint: true },
     },
-    async (args, extra) => guard(async () => {
-      const feed = await ctx.client.creations.feed({
+    handler(ctx, async (args, rc) => {
+      const feed = await rc.client.creations.feed({
         limit: args.limit ?? 12,
-        ...(args.page !== undefined ? { page: args.page } : {}),
-        ...(args.includeNsfw !== undefined ? { includeNsfw: args.includeNsfw } : {}),
-        signal: extra.signal,
+        ...compact({ page: args.page, includeNsfw: args.includeNsfw }),
+        signal: rc.signal,
       });
-      const rows = feed.creations.map(slimRow);
       return ok(
-        `${rows.length} public creation(s) (page ${feed.page})${feed.hasMore ? ' — more available, ask for the next page' : ''}.`,
-        { creations: rows, page: feed.page, limit: feed.limit, hasMore: feed.hasMore },
+        `${feed.creations.length} public creation(s) (page ${feed.page})${feed.hasMore ? ' — more available, ask for the next page' : ''}.`,
+        { creations: feed.creations.map(slimRow), page: feed.page, limit: feed.limit, hasMore: feed.hasMore },
       );
     }),
   );

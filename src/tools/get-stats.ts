@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import type { RegisterTool } from './types.js';
-import { guard, ok } from '../result.js';
+import { handler, ok } from '../result.js';
+import { formatAge } from '../format.js';
 
 /** "1234567" → "1 234 567" — keeps big counters readable in the summary line. */
 function fmtInt(n: number): string {
@@ -12,12 +13,6 @@ function fmtGb(bytes: number): string {
   return gb >= 10 ? String(Math.round(gb)) : gb.toFixed(1);
 }
 
-function fmtAge(seconds: number | null): string | undefined {
-  if (seconds === null) return undefined;
-  if (seconds < 90) return `${Math.round(seconds)}s`;
-  if (seconds < 5400) return `${Math.round(seconds / 60)}min`;
-  return `${(seconds / 3600).toFixed(1)}h`;
-}
 
 export const registerGetStats: RegisterTool = (server, ctx) => {
   server.registerTool(
@@ -36,17 +31,17 @@ export const registerGetStats: RegisterTool = (server, ctx) => {
       },
       annotations: { readOnlyHint: true, openWorldHint: true },
     },
-    async (args, extra) => guard(async () => {
+    handler(ctx, async (args, rc) => {
       const days = args.days ?? 30;
       if (days !== 30 && days !== 90) throw new Error('days must be 30 or 90.');
       const [overview, generations, top] = await Promise.all([
-        ctx.client.stats.overview(extra.signal),
-        ctx.client.stats.generations({ days, signal: extra.signal }),
-        ctx.client.stats.top(extra.signal),
+        rc.client.stats.overview(rc.signal),
+        rc.client.stats.generations({ days, signal: rc.signal }),
+        rc.client.stats.top(rc.signal),
       ]);
 
       const c = overview.counters;
-      const age = fmtAge(overview.cache.ageSeconds);
+      const age = overview.cache.ageSeconds === null ? undefined : formatAge(overview.cache.ageSeconds);
       const summary =
         `${fmtInt(c.totalCreations)} creations (${c.weekCreations} this week, streak ${overview.streak.days}d) · ` +
         `${fmtGb(overview.storage.usedBytes)}/${fmtGb(overview.storage.quotaBytes)} GB · ` +

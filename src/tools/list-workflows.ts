@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import type { RegisterTool } from './types.js';
-import { guard, ok } from '../result.js';
+import { handler, ok } from '../result.js';
 import { workflowRow } from './studio-shared.js';
 
 const SORTS = ['az', 'edited', 'last-run'] as const;
@@ -24,13 +24,12 @@ export const registerListWorkflows: RegisterTool = (server, ctx) => {
       },
       annotations: { readOnlyHint: true, openWorldHint: true },
     },
-    async (args, extra) => guard(async () => {
-      const page = await ctx.client.studio.workflows.list({ ...args, signal: extra.signal });
-      const rows = page.workflows.map(workflowRow);
+    handler(ctx, async (args, rc) => {
+      const page = await rc.client.studio.workflows.list({ ...args, signal: rc.signal });
       return ok(
-        `${rows.length} of ${page.total} workflow(s), page ${page.page}${page.hasMore ? ' — more available, ask for the next page' : ''}. ` +
+        `${page.workflows.length} of ${page.total} workflow(s), page ${page.page}${page.hasMore ? ' — more available, ask for the next page' : ''}. ` +
         `Account: ${page.counts.active} active (max ${page.limits.maxWorkflows}), ${page.counts.trashed} in the trash.`,
-        { workflows: rows, total: page.total, page: page.page, hasMore: page.hasMore, counts: page.counts, limits: page.limits },
+        { workflows: page.workflows.map(workflowRow), total: page.total, page: page.page, hasMore: page.hasMore, counts: page.counts, limits: page.limits },
       );
     }),
   );

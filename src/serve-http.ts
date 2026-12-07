@@ -7,6 +7,9 @@
  *  single process safe to share across users: no session table, no per-user
  *  client cache, no cross-request state to leak.
  *
+ *  The standalone SSE stream (GET) is answered 405, as the spec allows for a server that offers none (no session here,
+ *  so nothing could ever be sent on it); TWODAI_HTTP_GET_STREAM=1 restores the open stream of 2.6.0.
+ *
  *  Auth is `Authorization: Bearer <2DAI api key>`, or `x-api-key: <key>` (for apps that can only set a named header);
  *  the value is passed straight through to the SDK, and the SDK is the one authority on whether the key is
  *  valid, scoped and unrevoked. This server never inspects the key, never logs
@@ -17,6 +20,10 @@ import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/
 import type { Config, HostedConfig } from './config.js';
 import { createClient, VERSION } from './context.js';
 import { createServer } from './server.js';
+
+/** The largest request body read: a 100 MB upload sent as base64 (about 134 MiB) plus its JSON-RPC envelope. A bigger
+ *  one is refused before it is buffered, so one caller (even with a made-up key) cannot exhaust the shared process. */
+export const MAX_BODY_BYTES = 140 * 1024 * 1024;
 
 const BEARER_RE = /^Bearer\s+(\S+)$/i;
 const BARE_2DAI_KEY_RE = /^2dai_sk_\S+$/i;
@@ -51,7 +58,45 @@ function writeJson(res: ServerResponse, status: number, body: Record<string, unk
   res.end(JSON.stringify(body));
 }
 
-async function handle(req: IncomingMessage, res: ServerResponse, hosted: HostedConfig): Promise<void> {
+class BodyTooLarge extends Error {}
+
+/** The request body, bounded: the declared length is checked first, then the bytes as they arrive. Past the limit the
+ *  rest is drained unread, so the 413 still reaches the caller. */
+function readBody(req: IncomingMessage, limit: number): Promise<Buffer> {
+  const declared = Number(req.headers['content-length']);
+  if (Number.isFinite(declared) && declared > limit) return Promise.reject(new BodyTooLarge());
+  return new Promise((resolve, reject) => {
+    const chunks: Buffer[] = [];
+    let size = 0;
+    const onData = (chunk: Buffer): void => {
+      size += chunk.length;
+      if (size <= limit) {
+        chunks.push(chunk);
+        return;
+      }
+      req.off('data', onData);
+      chunks.length = 0;
+      reject(new BodyTooLarge());
+    };
+    req.on('data', onData);
+    req.once('end', () => resolve(Buffer.concat(chunks)));
+    req.once('error', reject);
+    req.once('close', () => reject(new Error('The caller closed the connection before the request body ended.')));
+  });
+}
+
+/** The parsed JSON-RPC body of a POST. Text that is not JSON is passed on as is: the transport answers it with its own
+ *  400 parse error, after its Accept and Content-Type checks. */
+async function parsedBody(req: IncomingMessage): Promise<unknown> {
+  const text = (await readBody(req, MAX_BODY_BYTES)).toString('utf8');
+  try {
+    return JSON.parse(text);
+  } catch {
+    return text;
+  }
+}
+
+async function handle(req: IncomingMessage, res: ServerResponse, hosted: HostedConfig, stopping: AbortSignal): Promise<void> {
   const method = req.method ?? 'GET';
   const path = (req.url ?? '/').split('?')[0] ?? '/';
 
@@ -90,9 +135,35 @@ async function handle(req: IncomingMessage, res: ServerResponse, hosted: HostedC
     return;
   }
 
+  // The standalone SSE stream (GET): a stateless server has nothing to send on it, and each open one held a socket, a
+  // client and a server. The MCP spec lets the server answer 405 (« does not offer an SSE stream at this endpoint »);
+  // MCP clients then carry on with POST only.
+  if (method === 'GET' && !hosted.getStream) {
+    writeJson(res, 405, { jsonrpc: '2.0', error: { code: -32000, message: 'Method not allowed: this server offers no SSE stream; send POST.' }, id: null }, { allow: 'POST, DELETE' });
+    return;
+  }
+
+  let body: unknown;
+  if (method === 'POST') {
+    try {
+      body = await parsedBody(req);
+    } catch (err) {
+      if (!(err instanceof BodyTooLarge)) throw err;
+      req.resume();
+      writeJson(
+        res,
+        413,
+        { error: { code: 'payload_too_large', message: `Request body above ${MAX_BODY_BYTES / 1024 / 1024} MiB. Uploads take files up to 100 MB.` } },
+        { connection: 'close' },
+      );
+      return;
+    }
+  }
+
+  // One client, one server, one transport per request, all built from this request's key and dropped with it.
   const config: Config = { ...hosted, apiKey };
   const client = createClient(config);
-  const server = createServer(config, client);
+  const server = createServer(config, client, stopping);
   const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined });
 
   // If the client disconnects mid-stream, drop both halves so we don't leak
@@ -105,23 +176,44 @@ async function handle(req: IncomingMessage, res: ServerResponse, hosted: HostedC
 
   try {
     await server.connect(transport);
-    await transport.handleRequest(req, res);
+    await transport.handleRequest(req, res, body);
   } catch (err) {
-    process.stderr.write(
-      `[2dai-mcp-server] handler failed: ${err instanceof Error ? err.stack ?? err.message : String(err)}\n`,
-    );
-    if (!res.headersSent) {
-      writeJson(res, 500, { error: { code: 'internal', message: 'Request handling failed' } });
-    } else {
-      res.end();
-    }
     cleanup();
+    throw err;
+  }
+}
+
+/** Logs a failed request and answers 500 when the response has not started; never throws (the process serves everyone). */
+function failed(res: ServerResponse, err: unknown): void {
+  process.stderr.write(`[2dai-mcp-server] handler failed: ${err instanceof Error ? err.stack ?? err.message : String(err)}\n`);
+  try {
+    if (!res.headersSent) writeJson(res, 500, { error: { code: 'internal', message: 'Request handling failed' } });
+    else res.end();
+  } catch {
+    /* the socket is already gone */
   }
 }
 
 export function startHttpServer(hosted: HostedConfig): void {
+  // Aborted on SIGTERM / SIGINT: every tool still waiting on a paid generation or run stops waiting at once and answers
+  // with its queueId / runId, so a deploy never leaves a caller with a charge and no ticket.
+  const stopping = new AbortController();
+  // POST requests still being answered; on shutdown the sockets close once they are all out (an open SSE GET stream
+  // carries nothing on this stateless server and does not hold the exit).
+  let answering = 0;
+  const closeSocketsWhenAnswered = (): void => {
+    if (stopping.signal.aborted && answering === 0) setTimeout(() => httpServer.closeAllConnections?.(), 200).unref();
+  };
   const httpServer = createHttpServer((req, res) => {
-    void handle(req, res, hosted);
+    if (req.method === 'POST') {
+      answering++;
+      res.once('close', () => {
+        answering--;
+        closeSocketsWhenAnswered();
+      });
+    }
+    // Any failure, including a caller that hangs up mid-upload, ends this request only.
+    handle(req, res, hosted, stopping.signal).catch((err: unknown) => failed(res, err));
   });
 
   // Malformed HTTP frames must not take the whole process down.
@@ -137,22 +229,20 @@ export function startHttpServer(hosted: HostedConfig): void {
   // Behind a load balancer with a long idle timeout (the hosted 2DAI ALB keeps
   // sockets 4000 s) Node's default 5 s keep-alive makes the balancer reuse
   // sockets we already closed → 502s after a burst. Outlive the balancer.
-  const keepAliveMs = Number(process.env.TWODAI_KEEP_ALIVE_TIMEOUT_MS ?? 4_010_000);
-  httpServer.keepAliveTimeout = keepAliveMs;
-  httpServer.headersTimeout = keepAliveMs + 5_000;
+  httpServer.keepAliveTimeout = hosted.keepAliveTimeoutMs;
+  httpServer.headersTimeout = hosted.keepAliveTimeoutMs + 5_000;
   httpServer.listen(hosted.port, hosted.bindHost, () => {
-    process.stderr.write(
-      `[2dai-mcp-server] http ready on ${hosted.bindHost}:${hosted.port} (version ${VERSION})\n`,
-    );
+    process.stderr.write(`[2dai-mcp-server] http ready on ${hosted.bindHost}:${hosted.port} (version ${VERSION})\n`);
   });
 
-  // Graceful shutdown so container orchestrators (compose stop, k8s SIGTERM)
-  // stop accepting new work and let in-flight generations finish returning
-  // their queueId before the process dies — otherwise the caller pays for
-  // work whose ticket it never received.
+  // Graceful shutdown (compose stop, k8s SIGTERM): stop accepting work, end the waits so in-flight calls answer with
+  // their ticket right away, then exit once the responses are out — well inside the orchestrator's 10 s grace.
   const shutdown = (sig: string) => (): void => {
     process.stderr.write(`[2dai-mcp-server] ${sig} — shutting down\n`);
+    stopping.abort();
     httpServer.close(() => process.exit(0));
+    httpServer.closeIdleConnections?.();
+    closeSocketsWhenAnswered();
     setTimeout(() => process.exit(1), 10_000).unref();
   };
   process.on('SIGTERM', shutdown('SIGTERM'));

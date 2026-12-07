@@ -21,8 +21,13 @@ hosted server.
 - **Address:** `https://mcp.2dai.io`. `https://mcp.2dai.io/mcp` and the old `https://mcp.2dai.io:800/mcp` keep
   working.
 - **Key:** `Authorization: Bearer 2dai_sk_...` or `x-api-key: 2dai_sk_...` on every request. The server never stores
-  or logs it, and each request is its own session.
+  or logs it, and each request is its own session: its own SDK client and its own server, built from that request's
+  key and dropped with it.
 - Opening the address in a browser shows a short JSON card: name, version, how to connect, docs link.
+- A request body above 140 MiB is refused with 413 (an upload of up to 100 MB fits as base64). When the server
+  restarts, calls still waiting on a generation or a Studio run answer at once with their `queueId` / `runId`.
+- Stateless: every message is a POST. The optional SSE stream (`GET`) is answered 405, as the MCP spec allows for a
+  server that offers none; clients carry on with POST.
 
 Pick your app below and replace `2dai_sk_...` with your key.
 
@@ -269,10 +274,10 @@ only has when you ticked them at mint time.
 | `generate_image` | Text-to-image (style/quality default to auto; `enhance: true` runs the TIXI prompt enhancer, off by default); up to 6 `refCreationIds` kept natively, legible text; `aspectRatio` sets the shape (phone wallpaper = `9:19.5`, story = `9:16`, desktop = `16:9`, default `1:1`) | generate | **yes** |
 | `generate_with_refs` | Image from references on the Gen8 image engine: `character-ref` (1–6 shots of one character, face photos lock the face), `style-transfer` (1–6 style sources), `smart-edit` (edit refs[0] per the prompt, up to 5 support refs) | generate | **yes** |
 | `generate_video` | Animate a still creation into a short clip with sound (first frame + up to 6 references, optional ratio, optionally scored by an `upload_audio` reference); `enhance: true` lets TIXI write the brief on a `raw` style — every other style already runs TIXI | generate | **yes** |
-| `generate_similar` | Re-run an existing creation ("more like this one") | generate | **yes** |
+| `generate_similar` | Re-run an existing creation ("more like this one"); a repeat within the idempotency window answers with the first job, charged once | generate | **yes** |
 | `generate_in_artistic_style` | Artist Painter: paint the prompt (and up to 6 subject refs) as a new work in a curated artistic style (`artisticStyleId` from `list_artistic_styles`, or `auto`) | generate | **yes** |
-| `generate_wallpaper` | Expand a creation into a landscape wallpaper dimension (`standard` 4:3, `photo` 3:2, `widescreen` 16:9, `ultrawide` 21:9; a phone wallpaper is a `9:19.5` `generate_image`); own engine, quality fixed at Ultra, price follows the dimension | generate | **yes** |
-| `check_generation` | Poll a queued generation by `queueId`, or up to 25 with `queueIds` | read | no |
+| `generate_wallpaper` | Expand an existing creation to a size: landscape `standard` 4:3, `photo` 3:2, `widescreen` 16:9, `ultrawide` 21:9; `square` 1:1; portrait `portraitphoto` 2:3, `portraitstandard` 3:4, `portraitwidescreen` 9:16, `phonefullscreen` 9:19.5 (a NEW phone wallpaper is a `9:19.5` `generate_image`); quality fixed at Ultra, price follows the size | generate | **yes** |
+| `check_generation` | Poll a queued generation by `queueId`, or up to 25 with `queueIds` (one request; a job that cannot be read says « could not be read », never failed) | read | no |
 | `cancel_generation` | Cancel a still-waiting generation (charge refunded); explains itself when it is too late | generate | no |
 | `upload_image` | Upload a local image / base64 as a reference (hosted: base64 only) | generate | no |
 | `upload_audio` | Upload a local MP3 / base64 as the audio reference of a video clip (`audioCreationId` + `audioUse` on `generate_video`) | generate | no |
@@ -282,9 +287,9 @@ only has when you ticked them at mint time.
 | `browse_feed` | Page through the public feed (other creators' published work) | read | no |
 | `list_folders` | Page through the account's folders | read | no |
 | `list_artistic_styles` | The curated artistic styles available to `generate_in_artistic_style` | read | no |
-| `manage_folder` | Folder CRUD + favorites, poster, and sidebar groups (create/rename/delete/move-to-group/list-groups) | manage | no |
+| `manage_folder` | Folder CRUD + favorites, poster, and sidebar groups (create/rename/delete/move-to-group/list-groups, group `color`, list `sort`); titles 40 characters max | manage (`list-groups`: read) | no |
 | `organise_creation` | Move / trash / restore / like / unlike one creation (all reversible: trash deletes nothing); `batch-trash` / `batch-restore` up to 100; `delete`, the only permanent action, stays one-at-a-time | manage | no |
-| `publish_creation` | Publish / unpublish a creation on the public feed | publish | no |
+| `publish_creation` | Publish / unpublish a creation on the public feed (raw uploads, copies of another account's creation and content-rated ones are refused) | publish | no |
 | `get_stats` | One consolidated stats read: counters, streak, storage, 30/90-day generation volume + spend, top refs/styles/keywords | read | no |
 | `get_wallet_status` | $2DAI balance, USD credit, effective tier + the four signals it derives from | finance | no |
 | `get_lock` | Staking-lock status (none / active / expiring-soon) | finance | no |
@@ -347,6 +352,20 @@ defaults.
 | `TWODAI_API_BASE` | `https://api.2dai.io` | API origin override (for self-hosted testing). The old `https://dapp.2dai.io:444` still works |
 | `TWODAI_PUBLIC_API_BASE` | `TWODAI_API_BASE`, else `https://api.2dai.io` | Origin `downloadUrl` is built on (hosted / `none` mode) — the API address the caller can reach, not a private one |
 
+### Running the HTTP server yourself
+
+`npm run build && npm run start:http` (or the `Dockerfile`) starts the same server as `https://mcp.2dai.io`
+(`dist/index-http.js`, stateless Streamable HTTP on `/` and `/mcp`, `GET /health` for probes). It never reads
+`TWODAI_API_KEY`: each request brings its key. It reads the settings above except the key (its file access defaults
+to `none`; `cwd` is allowed, `any` is refused), plus:
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `TWODAI_HTTP_PORT` | `3100` | Port to listen on |
+| `TWODAI_HTTP_HOST` | `0.0.0.0` | Address to bind |
+| `TWODAI_KEEP_ALIVE_TIMEOUT_MS` | `4010000` | Idle keep-alive of client sockets — keep it above your load balancer's idle timeout |
+| `TWODAI_HTTP_GET_STREAM` | `0` | `1` opens the optional SSE stream on `GET` (the 2.6.0 behaviour) instead of answering 405 |
+
 ## Notes for agents
 
 - **Presets.** Image: `max` is the recommended everyday pick (best balance of detail and price); `ultimate` is the
@@ -363,7 +382,7 @@ defaults.
 - **Images** keep up to 6 `refCreationIds`
   natively, renders legible text and honours long literal prompts — describe the scene
   plainly rather than in keyword lists. Same quality ids, priced on render time, and every reference adds a
-  surcharge. `get_account` reports the presets open to the account (`qualities`, `canUseImageNext` for the `next`
+  surcharge (+7 % each). `get_account` reports the presets open to the account (`qualities`, `canUseImageNext` for the `next`
   channel); a submit below a gate is refused with the tier that opens it, uncharged.
 - **Video** renders clips **with sound** at 24 fps from a first frame plus
   up to 6 `refCreationIds` (each adds a surcharge), with an optional `aspectRatio` (`auto` keeps the first frame's
@@ -375,7 +394,7 @@ defaults.
   the opening shot (describe it as it is at 0 s, then the changes in order), about one shot per 1.7–2 s (5 s = 2–3,
   8 s = 4, 10 s = 5, 20 s = 12; under 3 s one continuous shot), one camera idea and about one action per shot, each
   subject anchored by its face, hair, garments and colours, and each sound written next to the action that makes it.
-- **Video styles and TIXI.** Every video style except `raw` (and `auto`) runs TIXI on the prompt: the style's
+- **Video styles and TIXI.** Every video style except `raw` (`auto`, the default, included) runs TIXI on the prompt: the style's
   guidance only exists through that rewrite, so it cannot be switched off. `style: "raw"` sends the prompt verbatim —
   pass `enhance: true` to have TIXI write the clip's brief (shots, pictures and, on an engine with sound, the
   sound) from a short idea; a prompt starting with `tixi ` adds a thinking pass (the word is dropped from what TIXI
@@ -385,13 +404,22 @@ defaults.
   the first frame, the audio reference included. `auto` draws the
   preset within the account's tier, so pin it for a predictable cost; every submit returns the
   resolved `quality` next to `costUsd`.
-- **Batches.** `check_generation` takes `queueIds` (up to 25) to poll a whole batch of shots in one call.
+- **Batches.** `check_generation` takes `queueIds` (up to 25) to poll a whole batch of shots in one call. A job
+  whose status could not be read comes back as « could not be read » (`status: "unknown"`, `lookupFailed: true`):
+  ask again, it did not fail.
+- **A submitted job is never lost.** When a generation or a Studio run outlives the wait budget, or reading its
+  status fails (a 429, a 5xx, the network), or the hosted server restarts, the reply is not an error: it carries the
+  `queueId` (`pending: true`) or the `runId` and says the job keeps running. Collect it with `check_generation` /
+  `check_run`; never submit it again, that would be charged twice.
+- **A repeat is charged once.** Every `generate_*` tool sends an idempotency token: the same call made again within
+  30 s (`TWODAI_IDEMPOTENCY_WINDOW_MS`) is refused by the server, and the tool answers with the first job instead
+  (`duplicate: true`, « charged once, not a second time »).
 - **Prompts are never cut silently.** Listing rows shorten `prompt` / `description` with an ellipsis and a
   `promptTruncated` flag; `get_creation` returns the full text, so a prompt can be re-read and replayed.
 - **References are checked at submit.** An `inputCreationId` / `refCreationIds` entry that is unknown, in the
   trash, deleted, or not visible to the account is refused with `CREATION_NOT_FOUND` and the ids, before any
   charge (restore it with `organise_creation`, or drop it).
-- **Prompts** are capped per account tier (1,500 characters as a Guest, 8,000 at Supporter, 20,000 at Founder): `get_account` reports the exact cap as `promptMaxChars` and the tier that raises it as `promptMaxCharsNext`; a longer `prompt` is refused with `PROMPT_TOO_LONG` before any charge, a longer `negativePrompt` is truncated to the cap.
+- **Prompts** are capped per account tier (1,500 characters as a Guest, 3,000 at Explorer, 4,000 at Holder, 6,000 at Believer, 8,000 at Supporter, 20,000 at Founder): `get_account` reports the exact cap as `promptMaxChars` and the tier that raises it as `promptMaxCharsNext`; a longer `prompt` is refused with `PROMPT_TOO_LONG` before any charge, a longer `negativePrompt` is truncated to the cap.
   TIXI enhancement is off by default on `generate_image` (`enhance: true` rewrites a short brief into a full prompt);
   `character-ref`, wallpaper resize and the artistic-style tool always run it.
 - **Costs** are charged at submit against the account's USD credit and refunded on failure; `get_account`
@@ -407,7 +435,9 @@ defaults.
 - **Content rating is not an error.** Every output carries `nsfwLabel` / `nsfwRate`. From Near-nude (0.8) the
   reply adds `contentRestricted: true`: the generation succeeded and was charged, the creation is kept but masked
   in the owner's drive, cannot be published, and its caption is withheld (`get_creation` returns it). Hand over
-  the `viewUrl` for review instead of retrying. Only `NSFW_MAX_EXCEEDED` discards an output, uncharged.
+  the `viewUrl` for review instead of retrying. An output is discarded, uncharged, only above the platform ceiling
+  (`NSFW_MAX_EXCEEDED`: rated 1.0, or from 0.8 when the user turned Block NSFW on) or when the rating service gives no
+  verdict (`VISION_UNAVAILABLE`).
 - **Skill.** The package ships [`skills/2dai/SKILL.md`](https://github.com/2DAICommunity/2dai-mcp-server/blob/main/skills/2dai/SKILL.md)
   — a platform guide for agents (quality ladder, costs, the film recipe, brand-consistency recipe, limits). Point
   your agent runtime at it, or read it once per session.

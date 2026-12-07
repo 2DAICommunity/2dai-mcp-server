@@ -1,5 +1,5 @@
 import type { RegisterTool } from './types.js';
-import { guard, ok } from '../result.js';
+import { noArgsHandler, ok } from '../result.js';
 
 export const registerGetLock: RegisterTool = (server, ctx) => {
   server.registerTool(
@@ -12,8 +12,8 @@ export const registerGetLock: RegisterTool = (server, ctx) => {
         '(ticked when the key is minted; scopes cannot be added later). Locks are managed in the dashboard, never here.',
       annotations: { readOnlyHint: true, openWorldHint: true },
     },
-    async (extra) => guard(async () => {
-      const res = await ctx.client.finance.lock(extra.signal);
+    noArgsHandler(ctx, async (rc) => {
+      const res = await rc.client.finance.lock(rc.signal);
       if (res.kind === 'none') {
         return ok('No staking lock on this account.', { kind: 'none' });
       }

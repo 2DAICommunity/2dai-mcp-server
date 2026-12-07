@@ -1,7 +1,15 @@
 import { z } from 'zod';
+import type { StudioTaskLimits } from '2dai-cloud-sdk';
 import type { RegisterTool } from './types.js';
-import { guard, ok } from '../result.js';
-import { ID32, taskRow } from './studio-shared.js';
+import { handler, ok } from '../result.js';
+import { compact, ID32 } from './args.js';
+import { taskRow } from './studio-shared.js';
+
+function limitsText(l: StudioTaskLimits): string {
+  return l.canUseTasks
+    ? `${l.tasks} of ${l.maxTasks} tasks, every ${l.minIntervalMinutes} min at most, daily cap $${l.minDailySpendCapUsd}–$${l.maxDailySpendCapUsd} (default $${l.defaultDailySpendCapUsd})`
+    : 'tasks are not open on this tier';
+}
 
 export const registerListTasks: RegisterTool = (server, ctx) => {
   server.registerTool(
@@ -18,13 +26,12 @@ export const registerListTasks: RegisterTool = (server, ctx) => {
       },
       annotations: { readOnlyHint: true, openWorldHint: true },
     },
-    async (args, extra) => guard(async () => {
-      const page = await ctx.client.studio.tasks.list({ ...(args.workflowId ? { workflowId: args.workflowId } : {}), signal: extra.signal });
-      const l = page.limits;
+    handler(ctx, async (args, rc) => {
+      const page = await rc.client.studio.tasks.list({ ...compact({ workflowId: args.workflowId }), signal: rc.signal });
       const on = page.tasks.filter((t) => t.enabled).length;
       return ok(
-        `${page.tasks.length} task(s), ${on} on. Limits: ${l.canUseTasks ? `${l.tasks} of ${l.maxTasks} tasks, every ${l.minIntervalMinutes} min at most, daily cap $${l.minDailySpendCapUsd}–$${l.maxDailySpendCapUsd} (default $${l.defaultDailySpendCapUsd})` : 'tasks are not open on this tier'}.`,
-        { tasks: page.tasks.map(taskRow), limits: l },
+        `${page.tasks.length} task(s), ${on} on. Limits: ${limitsText(page.limits)}.`,
+        { tasks: page.tasks.map(taskRow), limits: page.limits },
       );
     }),
   );

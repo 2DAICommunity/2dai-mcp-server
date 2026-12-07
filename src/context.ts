@@ -3,11 +3,14 @@ import type { Config } from './config.js';
 
 /** Everything a tool handler is allowed to reach. Handlers receive this
  *  explicitly — none of them touches `process.env`, stdio or a module-level
- *  singleton, which is what lets one process serve many sessions once the
- *  hosted transport lands. */
+ *  singleton, which is what lets the hosted process serve many users at once:
+ *  each request brings its own key, client and context. */
 export interface ToolContext {
   client: Client;
   config: Config;
+  /** Hosted process only: aborted when it shuts down, so a tool waiting on a paid generation or run stops waiting and
+   *  hands back its queueId / runId before the process exits. */
+  stopping?: AbortSignal;
 }
 
 /** The per-request slice: the host's cancellation signal, so a tool the user
@@ -16,7 +19,7 @@ export interface RequestContext extends ToolContext {
   signal: AbortSignal;
 }
 
-export const VERSION = '2.6.0';
+export const VERSION = '2.7.0';
 
 /** Builds the SDK client. `integration: 'mcp'` matters: it is how the
  *  platform attributes every creation made through this server to the MCP

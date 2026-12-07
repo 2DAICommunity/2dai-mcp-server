@@ -1,5 +1,77 @@
 # Changelog
 
+## 2.7.0 (2026-12-06)
+
+A paid generation is never lost or charged twice, one request per batch poll, colours on Cloud folder groups, a
+hosted server that holds no idle streams, and a simpler code base. Still 37 tools with the same names and order;
+the only schema change is in `manage_folder` (below). Requires `2dai-cloud-sdk` ^3.7.0; the features marked « server
+2.15.7+ » need that API and are simply absent on an older one.
+
+New:
+
+- **`generate_similar` sends an idempotency token**, like the other `generate_*` tools (server 2.15.7+): the same call
+  made again within the idempotency window (30 s by default) is not charged twice.
+- **A duplicate submit answers with the first job.** When the server refuses a repeat with 409 `IDEMPOTENT_RETRY`
+  and names the first job (server 2.15.7+), every `generate_*` tool follows that job — queued, pending or ready, with
+  `duplicate: true` and « charged once, not a second time » — instead of an error. An older server still gets the
+  previous refusal text.
+- **One request less per finished generation**: the completed queue answer carries the creation (server 2.15.7+);
+  `check_generation` and the waited `generate_*` tools use it and read the creation only when it is absent.
+- **`check_generation` with `queueIds` is one request** (`GET /v1/queue?ids=`, server 2.15.7+). Ids the server does
+  not know and a failed batch read (429, 5xx, `DB_UNAVAILABLE`) come back as « could not be read — check it again »,
+  never as failed or lost; an older server is read one id at a time as before.
+- **`manage_folder`: folder-group colours and list order** — new optional fields `color` (create-group, and
+  rename-group, which now also recolours with a colour alone; violet, indigo, blue, sky, teal, green, amber, orange,
+  pink, red) and `sort` (list-groups: `index`, `date-desc`, `date-asc`, `name-asc`, `name-desc`, `update-desc`);
+  group rows carry `color`. `title` is now capped at 40 characters in the schema — the API refused longer titles
+  anyway (`INVALID_TITLE`).
+- **`generate_wallpaper` documents every size** the API takes: landscape `standard`, `photo`, `widescreen`,
+  `ultrawide`; `square`; portrait `portraitphoto`, `portraitstandard`, `portraitwidescreen` and `phonefullscreen`
+  (9:19.5). The server instructions say it only expands an existing creation; a new phone wallpaper stays
+  `generate_image` at 9:19.5.
+- **`publish_creation`** relays 409 `CLONE_NOT_PUBLISHABLE` (a copy of another account's creation) with the server's
+  sentence; a 503 `DB_UNAVAILABLE` there is reported as retryable, not as a refusal.
+- **Hosted server**: the standalone SSE stream (`GET`) is answered 405, as the MCP spec allows for a server that offers
+  none — this stateless server could never send anything on it, and each open stream held a socket and a server.
+  Clients carry on with POST. `TWODAI_HTTP_GET_STREAM=1` brings back the 2.6.0 stream.
+
+Fixes:
+
+- A paid generation or Studio run is never lost while the tool waits on it. Before, a 429, a 5xx, a network error,
+  a 401 or a 404 on the status poll (after the SDK's own retries) came back as an error such as « Rate limited. Wait
+  a few seconds before retrying. », without the `queueId` / `runId`, and an agent that retried paid twice. Now the
+  reply is the usual pending one (`queueId`, `pending: true`, or the run with its `runId`) and says the job keeps
+  running and must not be submitted again. Only the host's own cancel still ends the call. (SDK 3.7 also retries a
+  transient read failure itself until the wait budget.)
+- `check_generation` with `queueIds`: a lookup that fails is reported as « could not be read » (`status: "unknown"`,
+  `lookupFailed: true`, `unreadable` count) instead of « failed », which looked like a failed, paid job. A finished job
+  in a batch no longer downloads a preview it never shows.
+- Hosted server:
+  - shutting down (deploy, `SIGTERM`) ends every wait at once, so in-flight calls answer with their `queueId` /
+    `runId` and the process exits cleanly; before, a call still waiting was cut after 10 s with no answer;
+  - a request body above 140 MiB (a 100 MB upload in base64 plus its envelope) is refused with 413 before it is read,
+    so one request cannot exhaust the shared process;
+  - a caller that hangs up mid-request ends that request only;
+  - `TWODAI_KEEP_ALIVE_TIMEOUT_MS` is validated at start like the other settings.
+- Error texts no longer end with a double period (« … HTTP 500).. »).
+- `loadConfig(env)` / `loadHostedConfig(env)` read every setting from the `env` they are given (some were read from
+  `process.env`).
+
+Descriptions corrected (no schema change):
+
+- `download_creation` `watermark`: turning the watermark off is a Holder-and-above option; the old text said the
+  server stamps anyway for lower tiers, which it does not.
+- `manage_folder`: `"none"` (not `null`) clears a poster or a group.
+- `upload_image`: video clips upload from the Holder tier.
+
+Internals (no behaviour change, pinned by a new golden test of every tool's requests and replies):
+
+- One runner for the six `generate_*` tools (idempotency token, submit, adaptive wait, reply), one `handler()` per
+  tool callback, `compact()` for optional arguments, one place for the generation and Studio waits (`wait.ts`).
+- `describeError` is a code table plus small per-class functions; `get_account` is built from small pure functions
+  over one resolved view of `/v1/me`, typed with the SDK's `Account` (no more loose casts).
+- The tool list lives in `src/tools/index.ts`; chat rows in `chat-rows.ts`; shared argument helpers in `args.ts`.
+
 ## 2.6.0 (2026-12-02)
 
 TIXI chats and AI Pro Studio come to the MCP (12 new tools, 37 in all); the hosted server answers at

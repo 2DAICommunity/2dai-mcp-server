@@ -1,14 +1,7 @@
 import { ApiError } from '2dai-cloud-sdk';
 import type { RegisterTool } from './types.js';
-import { guard, ok, fail } from '../result.js';
-
-function fmtAge(ms: number | null): string | undefined {
-  if (ms === null) return undefined;
-  const s = Math.round(ms / 1000);
-  if (s < 90) return `${s}s`;
-  if (s < 5400) return `${Math.round(s / 60)}min`;
-  return `${(s / 3600).toFixed(1)}h`;
-}
+import { noArgsHandler, ok } from '../result.js';
+import { formatAge } from '../format.js';
 
 export const registerGetTokenPrice: RegisterTool = (server, ctx) => {
   server.registerTool(
@@ -21,17 +14,18 @@ export const registerGetTokenPrice: RegisterTool = (server, ctx) => {
         'indicative: the staleness is included so you can judge how current it is. Costs nothing.',
       annotations: { readOnlyHint: true, openWorldHint: true },
     },
-    async (extra) => guard(async () => {
+    noArgsHandler(ctx, async (rc) => {
       try {
-        const price = await ctx.client.finance.tokenPrice(extra.signal);
-        const age = fmtAge(price.staleMs);
+        const price = await rc.client.finance.tokenPrice(rc.signal);
+        // Whole seconds first, like the quote's own staleness.
+        const age = price.staleMs === null ? undefined : formatAge(Math.round(price.staleMs / 1000));
         return ok(
           `$2DAI = $${price.usdPrice} (cached quote${age ? `, ${age} old` : ''}).`,
           { usdPrice: price.usdPrice, asOf: price.asOf, staleMs: price.staleMs },
         );
       } catch (err) {
         if (err instanceof ApiError && err.code === 'PRICE_UNAVAILABLE') {
-          return fail(new Error('No cached $2DAI price quote is available right now — try again in a few minutes.'));
+          throw new Error('No cached $2DAI price quote is available right now — try again in a few minutes.');
         }
         throw err;
       }

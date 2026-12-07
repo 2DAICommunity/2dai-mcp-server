@@ -1,13 +1,15 @@
+import type { Account, VideoDurationOption } from '2dai-cloud-sdk';
+
+/** A quality preset of /v1/me, with this account's access (the SDK does not export the name). */
+export type QualityPreset = NonNullable<Account['qualities']>['image'][number];
+
 /** Engine names are never written in static text: get_account reads them from `/v1/me` (`channels`, `modelLabels`,
- *  `modelChannels`) at call time, so a server switch renames every channel without a release. Typed here because the
- *  SDK this server builds against may predate `modelLabels` / `channels`. */
+ *  `modelChannels`) at call time, so a server switch renames every channel without a release. The shapes are looser
+ *  than the SDK's (every fact optional) because an older server sends fewer of them. */
 export type ChannelLabel = { engine: string; family: string; label: string };
 export type Channel = 'default' | 'next';
 export type ModelLabels = { video?: Partial<Record<Channel, ChannelLabel | null>>; image?: Partial<Record<Channel, ChannelLabel | null>> };
 export type ModelChannels = { video?: Partial<Record<Channel, string | null>>; image?: Partial<Record<Channel, string | null>> };
-
-type Preset = { id: string; name: string; description: string; allowed: boolean; recommended: boolean };
-type Duration = { value: number; label: string; locked: boolean; recommended?: boolean };
 
 /** One channel of `/v1/me.channels` (server ≥ 2.9.0): what the engine behind it takes, access resolved. */
 export type ChannelFacts = {
@@ -16,11 +18,11 @@ export type ChannelFacts = {
   label?: string;
   displayName?: string;
   allowed?: boolean;
-  qualities?: Preset[];
+  qualities?: QualityPreset[];
   refs?: { max: number; firstFrame?: boolean };
   negativePrompt?: boolean;
   traits?: string;
-  durations?: Duration[];
+  durations?: VideoDurationOption[];
   defaultDuration?: number;
   audio?: { output?: boolean; reference?: boolean; uses?: string[] };
   aspectRatios?: boolean;

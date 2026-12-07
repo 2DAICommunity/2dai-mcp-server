@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import type { RegisterTool } from './types.js';
-import { fail, guard, ok } from '../result.js';
+import { handler, ok } from '../result.js';
+import { compact } from './args.js';
 import { slimRow } from './rows.js';
 
 const ACTIVITIES = ['all', 'history', 'uploaded', 'likes', 'public', 'trash', 'sdk', 'mcp', 'portfolio'] as const;
@@ -13,11 +14,14 @@ const ISO_RE = /^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2}(:\d{2}(\.\d{1,3})?)?(Z|[+-]\d{2}
 
 /** A day alone ("2026-10-20") means that whole day: `to` moves to its last millisecond (UTC). Only a full date or a
  *  date-time passes — a bare year or "2026-10" would be misread (the API takes an all-digit value as epoch ms). */
-function dateBound(raw: string, end: boolean): string | null {
+function dateBound(raw: string | undefined, end: boolean): string | undefined {
+  if (raw === undefined || raw === '') return undefined;
   const v = raw.trim();
-  if (!ISO_RE.test(v)) return null;
-  const instant = end && DAY_RE.test(v) ? `${v}T23:59:59.999Z` : v;
-  return Number.isNaN(Date.parse(instant)) ? null : instant;
+  const instant = ISO_RE.test(v) ? (end && DAY_RE.test(v) ? `${v}T23:59:59.999Z` : v) : '';
+  if (!instant || Number.isNaN(Date.parse(instant))) {
+    throw new Error('from / to must be ISO 8601 dates, e.g. "2026-10-01" or "2026-10-01T12:00:00Z".');
+  }
+  return instant;
 }
 
 export const registerListCreations: RegisterTool = (server, ctx) => {
@@ -76,50 +80,42 @@ export const registerListCreations: RegisterTool = (server, ctx) => {
       },
       annotations: { readOnlyHint: true, openWorldHint: true },
     },
-    async (args, extra) => guard(async () => {
-      const from = args.from ? dateBound(args.from, false) : undefined;
-      const to = args.to ? dateBound(args.to, true) : undefined;
-      if (from === null || to === null) {
-        return fail(new Error('from / to must be ISO 8601 dates, e.g. "2026-10-01" or "2026-10-01T12:00:00Z".'));
-      }
-      const filters = {
-        ...(args.folderId ? { folderId: args.folderId } : {}),
-        ...(args.trashed !== undefined ? { trashed: args.trashed } : {}),
-        ...(args.activity ? { activity: args.activity } : {}),
-        ...(args.smart ? { smart: args.smart } : {}),
-        ...(args.sharedFolderId ? { sharedFolderId: args.sharedFolderId } : {}),
-        ...(args.groupId ? { groupId: args.groupId } : {}),
-        ...(args.search ? { search: args.search } : {}),
-        ...(args.sort ? { sort: args.sort } : {}),
-        ...(args.hideFiled !== undefined ? { hideFiled: args.hideFiled } : {}),
-        ...(args.usedRef ? { usedRef: args.usedRef } : {}),
-        ...(args.ratioFilter?.length ? { ratioFilter: args.ratioFilter.join(',') } : {}),
-        ...(from ? { from } : {}),
-        ...(to ? { to } : {}),
-        ...(args.likeFilter ? { likeFilter: args.likeFilter } : {}),
-        ...(args.mediaKind ? { mediaKind: args.mediaKind } : {}),
-        ...(args.blockNsfw ? { blockNsfw: true } : {}),
-      };
+    handler(ctx, async (args, rc) => {
+      const filters = compact({
+        folderId: args.folderId,
+        trashed: args.trashed,
+        activity: args.activity,
+        smart: args.smart,
+        sharedFolderId: args.sharedFolderId,
+        groupId: args.groupId,
+        search: args.search,
+        sort: args.sort,
+        hideFiled: args.hideFiled,
+        usedRef: args.usedRef,
+        ratioFilter: args.ratioFilter?.join(','),
+        from: dateBound(args.from, false),
+        to: dateBound(args.to, true),
+        likeFilter: args.likeFilter,
+        mediaKind: args.mediaKind,
+        blockNsfw: args.blockNsfw ? true : undefined,
+      });
 
       if (args.random) {
-        const pick = await ctx.client.creations.random({ ...filters, signal: extra.signal });
+        const pick = await rc.client.creations.random({ ...filters, signal: rc.signal });
         return pick
           ? ok(`Random pick: creationId ${pick.creationId}.`, { creation: slimRow(pick) })
           : ok('No creation matches this filter.', { creation: null });
       }
 
-      const page = await ctx.client.creations.list({
+      const page = await rc.client.creations.list({
         ...filters,
-        ...(args.limit !== undefined ? { limit: args.limit } : {}),
-        ...(args.beforeDate ? { beforeDate: args.beforeDate } : {}),
-        ...(args.page !== undefined ? { page: args.page } : {}),
-        signal: extra.signal,
+        ...compact({ limit: args.limit, beforeDate: args.beforeDate, page: args.page }),
+        signal: rc.signal,
       });
-      const rows = page.creations.map(slimRow);
       return ok(
-        `${rows.length} creation(s)${page.nextBeforeDate ? ' — more available, pass nextBeforeDate to continue' : ''}.`,
+        `${page.creations.length} creation(s)${page.nextBeforeDate ? ' — more available, pass nextBeforeDate to continue' : ''}.`,
         {
-          creations: rows,
+          creations: page.creations.map(slimRow),
           ...(page.page !== undefined ? { page: page.page } : {}),
           ...(page.nextBeforeDate ? { nextBeforeDate: page.nextBeforeDate } : {}),
         },

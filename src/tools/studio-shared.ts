@@ -1,6 +1,5 @@
 import { z } from 'zod';
 import type {
-  Chat,
   StudioInputBox,
   StudioInputs,
   StudioRun,
@@ -10,11 +9,6 @@ import type {
   StudioWorkflow,
 } from '2dai-cloud-sdk';
 import type { RequestContext } from '../context.js';
-
-/** Hex ids of the platform (chat, workflow, run, task, folders). */
-export const ID32 = /^[0-9a-f]{32}$/i;
-
-export const FOLDER_COLORS = ['violet', 'indigo', 'blue', 'sky', 'teal', 'green', 'amber', 'orange', 'pink', 'red'] as const;
 
 /** Run / quote / task inputs as a flat list of strings: no union in the schema, and the server's setting types decide
  *  the JSON type (`coerceInputs`). */
@@ -54,35 +48,16 @@ export function coerceInputs(list: InputArg[], boxes: StudioInputBox[]): StudioI
   return out;
 }
 
-/** Reads the workflow's input boxes once, then types the list. */
+/** Reads the workflow's input boxes once (studio + read), then types the list. */
 export async function inputsFor(ctx: RequestContext, workflowId: string, list: InputArg[] | undefined): Promise<StudioInputs | undefined> {
   if (!list?.length) return undefined;
   const detail = await ctx.client.studio.workflows.get(workflowId, ctx.signal);
   return coerceInputs(list, detail.inputs ?? []);
 }
 
-/** `"none"` (or empty) = no folder. */
-export function folderArg(v: string | undefined): string | null | undefined {
-  if (v === undefined) return undefined;
-  const t = v.trim();
-  return t === '' || t.toLowerCase() === 'none' ? null : t;
-}
-
-export function chatRow(c: Chat): Record<string, unknown> {
-  return {
-    chatId: c.chatId,
-    title: c.title,
-    ...(c.summary ? { summary: c.summary.length > 240 ? `${c.summary.slice(0, 239)}…` : c.summary } : {}),
-    mode: c.mode,
-    ...(c.favorite ? { favorite: true } : {}),
-    ...(c.nsfw ? { nsfw: true } : {}),
-    chatFolderId: c.chatFolderId,
-    messageCount: c.messageCount,
-    lastMessageAt: c.lastMessageAt,
-    ...(c.trashed ? { trashed: true, trashedAt: c.trashedAt } : {}),
-    ...(c.busy ? { busy: true } : {}),
-    ...(c.generating ? { generating: c.generating } : {}),
-  };
+/** A box, step or quote line as the editor names it: "Image #2" when the workflow has several of that box. */
+export function stepTitle(s: { title: string; boxIndex: number | null }): string {
+  return s.boxIndex ? `${s.title} #${s.boxIndex}` : s.title;
 }
 
 export function workflowRow(w: StudioWorkflow): Record<string, unknown> {
@@ -129,7 +104,7 @@ export function runDetail(r: StudioRun): Record<string, unknown> {
     costEstimateUsd: r.costEstimateUsd,
     steps: (r.steps ?? []).map((s) => ({
       boxId: s.boxId,
-      title: s.boxIndex ? `${s.title} #${s.boxIndex}` : s.title,
+      title: stepTitle(s),
       status: s.status,
       ...(s.costUsd !== null ? { costUsd: s.costUsd } : {}),
       ...(s.refunded ? { refunded: true } : {}),
@@ -145,7 +120,7 @@ export function runDetail(r: StudioRun): Record<string, unknown> {
 }
 
 /** Why an ended run stopped early, when a money or key guard stopped it (the run or one of its steps carries the code). */
-export function stopNote(r: StudioRun): string {
+export function stopNote(r: Pick<StudioRun, 'error' | 'steps'>): string {
   const codes = new Set([r.error?.code, ...(r.steps ?? []).map((s) => s.error?.code)].filter((c): c is string => !!c));
   if (codes.has('COST_ABOVE_MAX')) {
     return ' Stopped by maxCostUsd (COST_ABOVE_MAX): the next paid step would have gone above the limit, so nothing more was ' +

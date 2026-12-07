@@ -4,9 +4,8 @@ import { loadConfig, ConfigError } from './config.js';
 import { createClient } from './context.js';
 import { createServer } from './server.js';
 
-/** The ONLY stdio-aware file. Everything it touches — config, server, tools —
- *  is transport-agnostic, so adding a hosted HTTP entry point later is a new
- *  file beside this one rather than a rewrite.
+/** The stdio entry (`npx 2dai-mcp-server`). Everything it touches — config,
+ *  server, tools — is transport-agnostic; the hosted entry is `index-http.ts`.
  *
  *  stdout is the JSON-RPC channel: a single stray `console.log` anywhere in
  *  `src/` corrupts the stream and the host drops the connection with no useful

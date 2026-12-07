@@ -1,9 +1,9 @@
 import { z } from 'zod';
 import type { StudioTaskPatch, StudioTaskTrigger } from '2dai-cloud-sdk';
 import type { RegisterTool } from './types.js';
-import type { RequestContext } from '../context.js';
-import { guard, ok } from '../result.js';
-import { ID32, folderArg, inputsFor, inputsSchema, taskRow, taskSentence } from './studio-shared.js';
+import { handler, ok } from '../result.js';
+import { compact, folderArg, ID32 } from './args.js';
+import { inputsFor, inputsSchema, taskRow, taskSentence } from './studio-shared.js';
 
 const ACTIONS = ['create', 'update', 'turn-on', 'turn-off', 'delete'] as const;
 const TRIGGERS = ['interval', 'daily', 'folder-new-file'] as const;
@@ -57,53 +57,47 @@ export const registerManageTask: RegisterTool = (server, ctx) => {
       },
       annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true },
     },
-    async (args, extra) => guard(async () => {
-      const rctx: RequestContext = { ...ctx, signal: extra.signal };
-      const tasks = ctx.client.studio.tasks;
+    handler(ctx, async (args, rc) => {
+      const tasks = rc.client.studio.tasks;
       const trigger = triggerOf(args);
 
       if (args.action === 'create') {
         if (!args.workflowId) throw new Error('create needs "workflowId".');
         if (!trigger) throw new Error('create needs "triggerKind" (interval, daily or folder-new-file) and its fields.');
-        const inputBoxId = folderArg(args.inputBoxId);
-        const inputs = await inputsFor(rctx, args.workflowId, args.inputs);
         const t = await tasks.create({
           workflowId: args.workflowId,
           trigger,
-          ...(args.title ? { title: args.title } : {}),
-          ...(args.enabled !== undefined ? { enabled: args.enabled } : {}),
-          ...(inputBoxId ? { inputBoxId } : {}),
-          ...(inputs ? { inputs } : {}),
-          ...(args.dailySpendCapUsd !== undefined ? { dailySpendCapUsd: args.dailySpendCapUsd } : {}),
-        }, extra.signal);
+          ...compact({
+            title: args.title,
+            enabled: args.enabled,
+            inputBoxId: folderArg(args.inputBoxId) ?? undefined,
+            inputs: await inputsFor(rc, args.workflowId, args.inputs),
+            dailySpendCapUsd: args.dailySpendCapUsd,
+          }),
+        }, rc.signal);
         return ok(`Task created. ${taskSentence(t)} taskId ${t.taskId}.`, taskRow(t));
       }
 
       if (!args.taskId) throw new Error(`${args.action} needs "taskId" (list_tasks).`);
-      if (args.action === 'delete') {
-        const res = await tasks.delete(args.taskId, extra.signal);
-        return ok('Task deleted; the workflow stays.', res as unknown as Record<string, unknown>);
-      }
+      if (args.action === 'delete') return ok('Task deleted; the workflow stays.', await tasks.delete(args.taskId, rc.signal));
       if (args.action === 'turn-on' || args.action === 'turn-off') {
-        const t = await tasks.update(args.taskId, { enabled: args.action === 'turn-on' }, extra.signal);
+        const t = await tasks.update(args.taskId, { enabled: args.action === 'turn-on' }, rc.signal);
         return ok(taskSentence(t), taskRow(t));
       }
 
       if (args.enabled !== undefined) throw new Error('Use action "turn-on" or "turn-off" to switch a task.');
       if (args.clearInputs && args.inputs?.length) throw new Error('Pass inputs or clearInputs, not both.');
-      const patch: StudioTaskPatch = {};
-      if (args.title) patch.title = args.title;
-      if (trigger) patch.trigger = trigger;
+      const patch: StudioTaskPatch = compact({ title: args.title, trigger });
       const inputBoxId = folderArg(args.inputBoxId);
       if (inputBoxId !== undefined) patch.inputBoxId = inputBoxId;
       if (args.dailySpendCapUsd !== undefined) patch.dailySpendCapUsd = args.dailySpendCapUsd;
       if (args.clearInputs) patch.inputs = null;
       if (args.inputs?.length) {
-        const current = await tasks.get(args.taskId, extra.signal);
-        patch.inputs = (await inputsFor(rctx, current.workflowId, args.inputs)) ?? null;
+        const current = await tasks.get(args.taskId, rc.signal);
+        patch.inputs = (await inputsFor(rc, current.workflowId, args.inputs)) ?? null;
       }
       if (!Object.keys(patch).length) throw new Error('update needs at least one of title, triggerKind (and its fields), inputBoxId, inputs, clearInputs, dailySpendCapUsd.');
-      const t = await tasks.update(args.taskId, patch, extra.signal);
+      const t = await tasks.update(args.taskId, patch, rc.signal);
       return ok(`Task updated. ${taskSentence(t)}`, taskRow(t));
     }),
   );

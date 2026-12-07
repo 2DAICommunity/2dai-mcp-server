@@ -1,9 +1,12 @@
 import { z } from 'zod';
-import { TimeoutError, type StudioQuote, type StudioRun } from '2dai-cloud-sdk';
+import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
+import type { StudioQuote, StudioRun } from '2dai-cloud-sdk';
 import type { RegisterTool } from './types.js';
 import type { RequestContext } from '../context.js';
-import { guard, ok } from '../result.js';
-import { ID32, inputsFor, inputsSchema, runDetail, stopNote } from './studio-shared.js';
+import { handler, ok } from '../result.js';
+import { followRun } from '../wait.js';
+import { compact, ID32 } from './args.js';
+import { inputsFor, inputsSchema, runDetail, stepTitle, stopNote } from './studio-shared.js';
 
 const usd = (n: number | null | undefined): string => (typeof n === 'number' ? `$${n.toFixed(2)}` : '—');
 
@@ -19,22 +22,33 @@ function quoteSummary(q: StudioQuote): string {
     (q.ok ? `Tell the user the price; to run, call run_workflow again with maxCostUsd ≥ ${q.totalUsd}.` : 'Fix the problem before running.');
 }
 
-function runSummary(r: StudioRun): string {
+function quoteData(q: StudioQuote): Record<string, unknown> {
+  return {
+    ok: q.ok, totalUsd: q.totalUsd, minUsd: q.minUsd, upTo: q.upTo, fullUsd: q.fullUsd, reusedCount: q.reusedCount,
+    nothingChanged: q.nothingChanged, creditUsd: q.creditUsd, enoughCredit: q.enoughCredit,
+    keySpendLimitUsd: q.keySpendLimitUsd, keyHeadroomUsd: q.keyHeadroomUsd,
+    tools: q.tools, maxTools: q.maxTools, mediaLeftToday: q.mediaLeftToday, tixiLeftToday: q.tixiLeftToday,
+    steps: q.steps.map((s) => ({ boxId: s.boxId, title: stepTitle(s), costUsd: s.costUsd, ...(s.reused ? { reused: true } : {}), ...(s.conditional ? { conditional: true } : {}) })),
+    errors: q.errors, warnings: q.warnings,
+  };
+}
+
+/** `followNote` says why the tool stopped following a live run early (a failed read): the run keeps going. */
+function runSummary(r: StudioRun, followNote = ''): string {
   const outs = r.outputs?.length ? ` ${r.outputs.length} output(s): ${r.outputs.map((o) => o.creationId).join(', ')} (get_creation / download_creation).` : '';
   const err = r.error ? ` ${r.error.message}` : '';
-  if (r.active) return `Run ${r.runId} is ${r.status} (${r.done}/${r.total} steps, ${usd(r.netCostUsd)} so far). Call check_run with this runId to follow it — do not start it again.`;
+  if (r.active) {
+    return `Run ${r.runId} is ${r.status} (${r.done}/${r.total} steps, ${usd(r.netCostUsd)} so far).${followNote} ` +
+      'Call check_run with this runId to follow it — do not start it again.';
+  }
   return `Run ${r.runId} ${r.status} — ${usd(r.netCostUsd)} charged (${r.done}/${r.total} steps).${err}${stopNote(r)}${outs}${r.resumable ? ' It can be resumed (run_workflow resumeRunId).' : ''}`;
 }
 
-/** Waits like the generate_* tools (TWODAI_WAIT_BUDGET_MS), then hands back the running run. */
-async function settle(ctx: RequestContext, started: StudioRun, wait: boolean): Promise<StudioRun> {
-  if (!wait || !started.active || ctx.config.waitBudgetMs <= 0) return started;
-  try {
-    return await ctx.client.studio.runs.waitFor(started.runId, { timeoutMs: ctx.config.waitBudgetMs, intervalMs: 3000, signal: ctx.signal });
-  } catch (err) {
-    if (err instanceof TimeoutError) return (await ctx.client.studio.runs.get(started.runId, ctx.signal)).run;
-    throw err;
-  }
+/** A started (charged) run: wait like the generate_* tools, then report it — with its runId whatever happens next. */
+async function reportRun(rc: RequestContext, started: StudioRun, wait: boolean): Promise<CallToolResult> {
+  const { run, stopReason } = await followRun(rc, started, wait);
+  const note = stopReason === undefined ? '' : ` This server stopped following it (${stopReason}); the run keeps going.`;
+  return ok(runSummary(run, note), runDetail(run));
 }
 
 export const registerRunWorkflow: RegisterTool = (server, ctx) => {
@@ -66,9 +80,9 @@ export const registerRunWorkflow: RegisterTool = (server, ctx) => {
       },
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
     },
-    async (args, extra) => guard(async () => {
-      const rctx: RequestContext = { ...ctx, signal: extra.signal };
-      const runs = ctx.client.studio.runs;
+    handler(ctx, async (args, rc) => {
+      const runs = rc.client.studio.runs;
+      const wait = args.wait !== false;
       if (args.forceAll && args.forceBoxIds?.length) throw new Error('Pass forceAll or forceBoxIds, not both.');
       const force = args.forceAll ? 'all' as const : args.forceBoxIds?.length ? args.forceBoxIds : undefined;
 
@@ -77,36 +91,24 @@ export const registerRunWorkflow: RegisterTool = (server, ctx) => {
           throw new Error('resumeRunId takes only maxCostUsd (and wait): a resume re-runs the run\'s own failed steps.');
         }
         if (args.maxCostUsd === undefined) throw new Error('maxCostUsd is required to resume: the most the user agreed to spend, in USD.');
-        const started = await runs.resume(args.resumeRunId, { maxCostUsd: args.maxCostUsd, signal: extra.signal });
-        const r = await settle(rctx, started, args.wait !== false);
-        return ok(runSummary(r), runDetail(r));
+        return reportRun(rc, await runs.resume(args.resumeRunId, { maxCostUsd: args.maxCostUsd, signal: rc.signal }), wait);
       }
 
       if (!args.workflowId) throw new Error('workflowId is required (or resumeRunId to resume a run).');
-      const inputs = await inputsFor(rctx, args.workflowId, args.inputs);
+      const inputs = await inputsFor(rc, args.workflowId, args.inputs);
       if (args.quoteOnly) {
-        const q = await runs.quote(args.workflowId, { ...(inputs ? { inputs } : {}), ...(force ? { force } : {}), signal: extra.signal });
-        return ok(quoteSummary(q), {
-          ok: q.ok, totalUsd: q.totalUsd, minUsd: q.minUsd, upTo: q.upTo, fullUsd: q.fullUsd, reusedCount: q.reusedCount,
-          nothingChanged: q.nothingChanged, creditUsd: q.creditUsd, enoughCredit: q.enoughCredit,
-          keySpendLimitUsd: q.keySpendLimitUsd, keyHeadroomUsd: q.keyHeadroomUsd,
-          tools: q.tools, maxTools: q.maxTools, mediaLeftToday: q.mediaLeftToday, tixiLeftToday: q.tixiLeftToday,
-          steps: q.steps.map((s) => ({ boxId: s.boxId, title: s.boxIndex ? `${s.title} #${s.boxIndex}` : s.title, costUsd: s.costUsd, ...(s.reused ? { reused: true } : {}), ...(s.conditional ? { conditional: true } : {}) })),
-          errors: q.errors, warnings: q.warnings,
-        });
+        const q = await runs.quote(args.workflowId, { ...compact({ inputs, force }), signal: rc.signal });
+        return ok(quoteSummary(q), quoteData(q));
       }
       if (args.maxCostUsd === undefined) {
         throw new Error('maxCostUsd is required to run: quote first (quoteOnly: true), tell the user the price, then run with maxCostUsd ≥ the quote\'s totalUsd.');
       }
       const started = await runs.run(args.workflowId, {
-        ...(inputs ? { inputs } : {}),
-        ...(force ? { force } : {}),
-        ...(args.revision !== undefined ? { revision: args.revision } : {}),
+        ...compact({ inputs, force, revision: args.revision }),
         maxCostUsd: args.maxCostUsd,
-        signal: extra.signal,
+        signal: rc.signal,
       });
-      const r = await settle(rctx, started, args.wait !== false);
-      return ok(runSummary(r), runDetail(r));
+      return reportRun(rc, started, wait);
     }),
   );
 };

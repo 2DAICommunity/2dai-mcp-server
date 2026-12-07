@@ -1,5 +1,5 @@
 import type { RegisterTool } from './types.js';
-import { guard, ok } from '../result.js';
+import { handler, ok } from '../result.js';
 
 export const registerListArtisticStyles: RegisterTool = (server, ctx) => {
   server.registerTool(
@@ -12,13 +12,13 @@ export const registerListArtisticStyles: RegisterTool = (server, ctx) => {
       inputSchema: {},
       annotations: { readOnlyHint: true, openWorldHint: true },
     },
-    async (_args, extra) => guard(async () => {
-      const styles = await ctx.client.artisticStyles.list(extra.signal);
+    handler(ctx, async (_args, rc) => {
+      const styles = await rc.client.artisticStyles.list(rc.signal);
       const rows = styles.map((a) => ({
         artisticStyleId: a.artisticStyleId,
         title: a.title,
         blurb: a.blurb,
-        thumbnailUrl: a.thumbnailCdnId ? ctx.client.cdn.url(a.thumbnailCdnId, { maxSide: 256 }) : undefined,
+        thumbnailUrl: a.thumbnailCdnId ? rc.client.cdn.url(a.thumbnailCdnId, { maxSide: 256 }) : undefined,
       }));
       return ok(`${rows.length} artistic style(s) available.`, { artisticStyles: rows });
     }),

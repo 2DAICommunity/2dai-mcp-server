@@ -1,5 +1,5 @@
 import type { RegisterTool } from './types.js';
-import { guard, ok } from '../result.js';
+import { noArgsHandler, ok } from '../result.js';
 
 export const registerGetWalletStatus: RegisterTool = (server, ctx) => {
   server.registerTool(
@@ -14,12 +14,12 @@ export const registerGetWalletStatus: RegisterTool = (server, ctx) => {
         '(ticked when the key is minted; scopes cannot be added later). No tool on this server can move money.',
       annotations: { readOnlyHint: true, openWorldHint: true },
     },
-    async (extra) => guard(async () => {
+    noArgsHandler(ctx, async (rc) => {
       const [wallet, tier, tiers] = await Promise.all([
-        ctx.client.finance.wallet(extra.signal),
-        ctx.client.finance.tier(extra.signal),
+        rc.client.finance.wallet(rc.signal),
+        rc.client.finance.tier(rc.signal),
         // The catalogue only needs "read" — a failure just drops the pretty name.
-        ctx.client.finance.tiers(extra.signal).catch(() => undefined),
+        rc.client.finance.tiers(rc.signal).catch(() => undefined),
       ]);
       const tierName = tiers?.find((t) => t.key === tier.effective)?.name;
       const flags = [

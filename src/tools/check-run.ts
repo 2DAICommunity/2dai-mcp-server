@@ -1,7 +1,16 @@
 import { z } from 'zod';
+import type { StudioRun } from '2dai-cloud-sdk';
 import type { RegisterTool } from './types.js';
-import { guard, ok } from '../result.js';
-import { ID32, runDetail, runRow, stopNote } from './studio-shared.js';
+import { handler, ok } from '../result.js';
+import { compact, ID32 } from './args.js';
+import { runDetail, runRow, stopNote } from './studio-shared.js';
+
+/** "is running (1/3 steps) — check again later" or "completed (3/3 steps): reason — resumable …". */
+function runState(r: StudioRun): string {
+  return r.active
+    ? `is ${r.status} (${r.done}/${r.total} steps${r.waitingForSlot ? ', waiting for a free slot' : ''}) — check again later`
+    : `${r.status} (${r.done}/${r.total} steps)${r.error ? `: ${r.error.message}` : ''}${r.resumable ? ' — resumable with run_workflow resumeRunId' : ''}`;
+}
 
 export const registerCheckRun: RegisterTool = (server, ctx) => {
   server.registerTool(
@@ -21,28 +30,26 @@ export const registerCheckRun: RegisterTool = (server, ctx) => {
       },
       annotations: { readOnlyHint: true, openWorldHint: true },
     },
-    async (args, extra) => guard(async () => {
-      const runs = ctx.client.studio.runs;
+    handler(ctx, async (args, rc) => {
+      const runs = rc.client.studio.runs;
       if (args.runId) {
-        const { run: r, gate } = await runs.get(args.runId, extra.signal);
+        const { run: r, gate } = await runs.get(args.runId, rc.signal);
         const outs = r.outputs?.length ? ` ${r.outputs.length} output(s).` : '';
-        const state = r.active
-          ? `is ${r.status} (${r.done}/${r.total} steps${r.waitingForSlot ? ', waiting for a free slot' : ''}) — check again later`
-          : `${r.status} (${r.done}/${r.total} steps)${r.error ? `: ${r.error.message}` : ''}${r.resumable ? ' — resumable with run_workflow resumeRunId' : ''}`;
-        return ok(`Run ${r.runId} of "${r.workflowTitle}" ${state}; $${r.netCostUsd.toFixed(2)} charged.${r.active ? '' : stopNote(r)}${outs}${gate ? ` Studio: ${gate.message}` : ''}`, runDetail(r));
+        return ok(
+          `Run ${r.runId} of "${r.workflowTitle}" ${runState(r)}; $${r.netCostUsd.toFixed(2)} charged.${r.active ? '' : stopNote(r)}${outs}` +
+          `${gate ? ` Studio: ${gate.message}` : ''}`,
+          runDetail(r),
+        );
       }
       const page = await runs.list({
-        ...(args.workflowId ? { workflowId: args.workflowId } : {}),
-        ...(args.activeOnly ? { active: true } : {}),
+        ...compact({ workflowId: args.workflowId, active: args.activeOnly ? true : undefined, before: args.before }),
         limit: args.limit ?? 10,
-        ...(args.before ? { before: args.before } : {}),
-        signal: extra.signal,
+        signal: rc.signal,
       });
-      const rows = page.runs.map(runRow);
       const live = page.runs.filter((r) => r.active).length;
       return ok(
-        `${rows.length} run(s)${live ? `, ${live} live` : ''}.${page.gate ? ` Studio: ${page.gate.message}` : ''}`,
-        { runs: rows, ...(page.gate ? { gate: page.gate } : {}) },
+        `${page.runs.length} run(s)${live ? `, ${live} live` : ''}.${page.gate ? ` Studio: ${page.gate.message}` : ''}`,
+        { runs: page.runs.map(runRow), ...(page.gate ? { gate: page.gate } : {}) },
       );
     }),
   );

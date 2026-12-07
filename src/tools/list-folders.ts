@@ -1,8 +1,8 @@
 import { z } from 'zod';
 import type { RegisterTool } from './types.js';
-import { guard, ok } from '../result.js';
+import { handler, ok } from '../result.js';
+import { compact, FOLDER_SORTS } from './args.js';
 
-const SORTS = ['index', 'date-desc', 'date-asc', 'name-asc', 'name-desc', 'update-desc'] as const;
 
 export const registerListFolders: RegisterTool = (server, ctx) => {
   server.registerTool(
@@ -15,16 +15,14 @@ export const registerListFolders: RegisterTool = (server, ctx) => {
       inputSchema: {
         limit: z.number().int().min(1).max(100).optional().describe('Rows per page (default 20, max 100).'),
         beforeDate: z.string().optional().describe('Pagination cursor — the nextBeforeDate from the previous page.'),
-        sort: z.enum(SORTS).optional().describe('Ordering (default newest first). "index" is the user\'s manual sidebar order.'),
+        sort: z.enum(FOLDER_SORTS).optional().describe('Ordering (default newest first). "index" is the user\'s manual sidebar order.'),
       },
       annotations: { readOnlyHint: true, openWorldHint: true },
     },
-    async (args, extra) => guard(async () => {
-      const page = await ctx.client.folders.list({
-        ...(args.limit !== undefined ? { limit: args.limit } : {}),
-        ...(args.beforeDate ? { beforeDate: args.beforeDate } : {}),
-        ...(args.sort ? { sort: args.sort } : {}),
-        signal: extra.signal,
+    handler(ctx, async (args, rc) => {
+      const page = await rc.client.folders.list({
+        ...compact({ limit: args.limit, beforeDate: args.beforeDate, sort: args.sort }),
+        signal: rc.signal,
       });
       const rows = page.folders.map((f) => ({
         folderId: f.folderId,

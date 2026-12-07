@@ -1,7 +1,8 @@
 import { z } from 'zod';
 import type { RegisterTool } from './types.js';
-import { guard, ok, viewUrlFor } from '../result.js';
-import { resolveReadPath } from '../paths.js';
+import { handler, ok, viewUrlFor } from '../result.js';
+import { compact } from './args.js';
+import { uploadSource } from './upload-source.js';
 
 export const registerUploadAudio: RegisterTool = (server, ctx) => {
   const hasFs = ctx.config.fileAccess !== 'none';
@@ -29,25 +30,19 @@ export const registerUploadAudio: RegisterTool = (server, ctx) => {
       },
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
     },
-    async (args, extra) => guard(async () => {
-      if (!args.path && !args.base64) {
-        throw new Error(hasFs ? 'Provide either "path" or "base64".' : 'Provide "base64" (this server has no filesystem).');
-      }
-      const extras = {
+    handler(ctx, async (args, rc) => {
+      const source = await uploadSource(args, rc.config);
+      const creation = await rc.client.uploads.audio({
+        ...source,
         contentType: 'audio/mpeg',
-        ...(args.filename ? { filename: args.filename } : {}),
-        ...(args.targetFolderId ? { targetFolderId: args.targetFolderId } : {}),
-        signal: extra.signal,
-      };
-      const input = args.path
-        ? { path: await resolveReadPath(args.path, ctx.config), ...extras }
-        : { base64: args.base64!, ...extras };
-      const creation = await ctx.client.uploads.audio(input);
+        ...compact({ filename: args.filename, targetFolderId: args.targetFolderId }),
+        signal: rc.signal,
+      });
       const secs = typeof creation.duration === 'number' ? Math.round(creation.duration * 10) / 10 : undefined;
       return ok(
         `Uploaded${args.targetFolderId ? ` into folder ${args.targetFolderId}` : ''}. creationId ${creation.creationId}` +
         `${secs ? ` (${secs} s)` : ''} — pass it as audioCreationId to generate_video ` +
-        `(audioUse "music" or "voice"); it counts as one more reference for the price.`,
+        '(audioUse "music" or "voice"); it counts as one more reference for the price.',
         {
           creationId: creation.creationId,
           viewUrl: viewUrlFor(creation.creationId),
