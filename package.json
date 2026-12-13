@@ -1,6 +1,6 @@
 {
   "name": "2dai-mcp-server",
-  "version": "2.7.1",
+  "version": "2.7.2",
   "description": "MCP server for 2DAI — let Claude, Cursor, VS Code, Codex, Gemini CLI, Cline, Devin Desktop and other MCP apps generate images and video, upload references, organise your cloud drive, read your TIXI chats and run your Studio workflows on your own 2DAI account. Hosted at https://mcp.2dai.io, or run locally with npx.",
   "type": "module",
   "bin": {

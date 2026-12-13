@@ -1,5 +1,16 @@
 # Changelog
 
+## 2.7.2 (2026-12-13)
+
+Security and dependency update; still 37 tools, same names and arguments.
+
+- **Dependencies**: `@modelcontextprotocol/sdk` 1.32.2 and `zod` 4.6.7. `npm audit` reports no known vulnerability in
+  the production dependencies.
+- **Bounded inputs**: one tool call carries at most 2,000 array items and object members in total. The largest
+  legitimate call (100 ids) stays far below; an oversized one is refused with an invalid-arguments error.
+- **Schemas**: whole-number arguments (`page`, `before`, `from`, `revision`) now state their maximum. Unknown
+  arguments are still dropped, not refused.
+
 ## 2.7.1 (2026-12-07)
 
 Fixes in the duplicate-submit replies of the `generate_*` tools; still 37 tools, same names and schemas. Requires
