@@ -16,7 +16,7 @@ export const inputsSchema = z.array(z.object({
   boxId: z.string().min(1).max(24).describe('An input box of the workflow (get_workflow → inputs[].boxId).'),
   key: z.string().min(1).max(64).describe('The setting key in that box (inputs[].settings[].key).'),
   value: z.string().max(20000).describe('The value, as text: numbers as digits, booleans as "true"/"false", a randomSource as its JSON object.'),
-})).max(50);
+}).meta({ additionalProperties: false })).max(50);
 
 export type InputArg = { boxId: string; key: string; value: string };
 

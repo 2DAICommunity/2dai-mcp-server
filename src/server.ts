@@ -1,4 +1,5 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+import { z } from 'zod';
 import type { Client } from '2dai-cloud-sdk';
 import type { Config } from './config.js';
 import { VERSION, type ToolContext } from './context.js';
@@ -7,6 +8,20 @@ import { TOOLS } from './tools/index.js';
 
 /** How many tools the server registers (the docs and the tests say 37). */
 export const TOOL_COUNT = TOOLS.length;
+
+/** Array items plus object members one call may carry: the largest legitimate call (100 ids) stays far below, and an
+ *  oversized payload is refused before its validation can exhaust the memory. */
+export const MAX_TOOL_INPUT_ELEMENTS = 2000;
+
+/** zod 4 no longer writes `additionalProperties: false` in the schemas clients read. The metadata puts it back on every
+ *  tool input: some clients rely on it, and an unknown argument is still dropped, not refused. */
+function closeInputSchemas(server: McpServer): void {
+  const registerTool = server.registerTool.bind(server) as (name: string, config: { inputSchema?: unknown }, cb: unknown) => unknown;
+  (server as { registerTool: unknown }).registerTool = (name: string, config: { inputSchema?: unknown }, cb: unknown) =>
+    registerTool(name, config.inputSchema && Object.keys(config.inputSchema).length
+      ? { ...config, inputSchema: z.object(config.inputSchema as z.ZodRawShape).meta({ additionalProperties: false }) }
+      : config, cb);
+}
 
 /** Builds a fully configured MCP server, knowing nothing about how it will be
  *  transported. `index.ts` is the only file aware of stdio; `serve-http.ts`
@@ -24,6 +39,7 @@ export function createServer(config: Config, client: Client, stopping?: AbortSig
   const server = new McpServer(
     { name: '2dai-mcp-server', version: VERSION },
     {
+      maxToolInputElements: MAX_TOOL_INPUT_ELEMENTS,
       instructions:
         'Tools for the 2DAI creative platform: generate images and video on the user\'s own account, ' +
         'upload references, organise their cloud drive, read their TIXI chats and run their Studio workflows. ' +
@@ -76,6 +92,7 @@ export function createServer(config: Config, client: Client, stopping?: AbortSig
   );
 
   const ctx: ToolContext = { client, config, ...(stopping ? { stopping } : {}) };
+  closeInputSchemas(server);
   for (const register of TOOLS) register(server, ctx);
 
   return server;
