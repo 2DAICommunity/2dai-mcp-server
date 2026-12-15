@@ -1,5 +1,16 @@
 # Changelog
 
+## 2.7.3 (2026-12-15)
+
+Documentation only; still 37 tools, same names and arguments.
+
+- The engines are **Gen8.2**: the README says it; `get_account` already names them from the server.
+- `generate_image`: `style: "auto"` lets the server pick the style from the prompt, the quality by tier.
+- The content-rating scale states its audience (README, wiki and skill): under 0.6 safe for everyone, children
+  included; 0.6 an adult audience but safe for work; 0.8 and above not safe for work.
+- TIXI chats: `manage_chat` never changes Extra Thinking either.
+- The hosted server's `TWODAI_PUBLIC_API_BASE` defaults to https://api.2dai.io.
+
 ## 2.7.2 (2026-12-13)
 
 Security and dependency update; still 37 tools, same names and arguments.

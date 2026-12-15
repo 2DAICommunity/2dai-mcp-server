@@ -13,7 +13,7 @@ export const registerGenerateImage: RegisterTool = (server, ctx) => {
       description:
         'Generate an image on the 2DAI account from a text prompt. This SPENDS the account\'s credit. ' +
         'Returns the finished creation when it lands within the wait budget, otherwise a queueId to poll ' +
-        'with check_generation. Style and quality default to "auto" (the server picks by tier). ' +
+        'with check_generation. Style and quality default to "auto" (the server picks the style from the prompt and the quality by tier). ' +
         'get_account lists the presets this account may use (qualities.image) with the best pick open to it ' +
         '(recommendation.image), and names the engine behind each image channel with what it takes (platform.engines: ' +
         'reference cap, legible text, negativePrompt). Price = tool base × preset; "auto" draws the preset within your ' +

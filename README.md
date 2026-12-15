@@ -240,7 +240,7 @@ Both ways expose the same tools. Hosted: nothing to install, the key in a header
 ## Gen8 on the default channels
 
 `generate_image` and `generate_video` run the Gen8 engines on their default channel; `get_account` names the engine
-behind each channel and what it takes (`platform.engines`, today **Gen8.1**):
+behind each channel and what it takes (`platform.engines`, today **Gen8.2**):
 
 - **Images**: up to **6** `refCreationIds` kept natively, legible text in the picture, long literal prompts honoured.
 - **Video**: clips **with sound**, from a first frame plus up to 6 `refCreationIds` (characters, props and places kept
@@ -315,7 +315,8 @@ wallet data, mint a key with the `finance` scope.
 ## TIXI chats and Studio
 
 - **Chats** (`chats` scope): read and organise only. This server never writes a message, never creates or branches a
-  chat and never changes its mode or NSFW setting; reading a chat does not mark it as seen on the web. Delete for
+  chat and never changes its mode, NSFW setting or Extra Thinking (TIXI reasons before each answer, like a prompt that
+  starts with « tixi » in the tools); reading a chat does not mark it as seen on the web. Delete for
   good only from the trash, one chat per call. A chat where TIXI is replying cannot be trashed (`TURN_IN_PROGRESS`).
 - **Studio** (`studio` scope): look at, organise, run and schedule your existing workflows. This server never
   creates, duplicates or edits a workflow graph, and has no « Draw now » / « Keep this pick ». Quote first (`run_workflow`
@@ -350,14 +351,15 @@ defaults.
 | `TWODAI_IDEMPOTENCY_WINDOW_MS` | `30000` | Window in which an identical re-submit is treated as a retry, not a new charge |
 | `TWODAI_FILE_ACCESS` | `cwd` | What `path` / `savePath` may touch: `cwd` (confined to the working directory), `any` (no boundary), `none` (no filesystem — the hosted default; `any` is refused there). `TWODAI_ALLOW_ANY_PATH=1` still means `any` |
 | `TWODAI_API_BASE` | `https://api.2dai.io` | API origin override (for self-hosted testing). The old `https://dapp.2dai.io:444` still works |
-| `TWODAI_PUBLIC_API_BASE` | `TWODAI_API_BASE`, else `https://api.2dai.io` | Origin `downloadUrl` is built on (hosted / `none` mode) — the API address the caller can reach, not a private one |
+| `TWODAI_PUBLIC_API_BASE` | `TWODAI_API_BASE`, else `https://api.2dai.io` (local server); `https://api.2dai.io` (HTTP server) | Origin `downloadUrl` is built on (hosted / `none` mode) — the API address the caller can reach, not a private one |
 
 ### Running the HTTP server yourself
 
 `npm run build && npm run start:http` (or the `Dockerfile`) starts the same server as `https://mcp.2dai.io`
 (`dist/index-http.js`, stateless Streamable HTTP on `/` and `/mcp`, `GET /health` for probes). It never reads
 `TWODAI_API_KEY`: each request brings its key. It reads the settings above except the key (its file access defaults
-to `none`; `cwd` is allowed, `any` is refused), plus:
+to `none`; `cwd` is allowed, `any` is refused; `TWODAI_PUBLIC_API_BASE` defaults to `https://api.2dai.io` and never
+falls back to `TWODAI_API_BASE`, which may be a private address), plus:
 
 | Variable | Default | Meaning |
 |---|---|---|
@@ -432,7 +434,10 @@ to `none`; `cwd` is allowed, `any` is refused), plus:
 - **Links.** `get_account` ends with the Terms of Use, the privacy policy, the website and every 2DAI community
   network, and returns them in `platform.links` (`website`, `terms`, `privacy`, `socials: [{ id, name, description,
   url }]`), read from the API so they never go stale.
-- **Content rating is not an error.** Every output carries `nsfwLabel` / `nsfwRate`. From Near-nude (0.8) the
+- **Content rating is not an error.** Every output carries `nsfwLabel` / `nsfwRate`: SFW (under 0.6, safe for
+  everyone, children included), Suggestive (0.6, an adult audience but safe for work: also a real-looking woman in
+  nightwear, a real-looking mermaid or a cabaret costume, while the same covered scene drawn as anime is SFW),
+  Near-nude (0.8) and Adult NSFW (0.99), both not safe for work, and Prohibited (1.0). From Near-nude (0.8) the
   reply adds `contentRestricted: true`: the generation succeeded and was charged, the creation is kept but masked
   in the owner's drive, cannot be published, and its caption is withheld (`get_creation` returns it). Hand over
   the `viewUrl` for review instead of retrying. An output is discarded, uncharged, only above the platform ceiling

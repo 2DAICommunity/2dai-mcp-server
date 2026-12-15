@@ -94,7 +94,7 @@ function extraTraits(traits: unknown): string {
   return traits.split(';').map(t => t.trim()).filter(t => t && !/\b(references?|sound|fps|audio|first frame)\b/i.test(t)).join('; ');
 }
 
-/** "Gen8.1 — clips with sound …": built from the channel facts the server sends (`/v1/me.channels`), else from this
+/** "Gen8.2 — clips with sound …": built from the channel facts the server sends (`/v1/me.channels`), else from this
  *  release's table, else the bare label for an engine neither describes. */
 export function describeEngine(kind: 'video' | 'image', engine: { id: string; label: string }, facts?: ChannelFacts): string {
   if (facts && facts.engine === engine.id) {
@@ -127,7 +127,7 @@ export function engineFacts(kind: 'video' | 'image', facts: ChannelFacts): Recor
   };
 }
 
-/** The distinct engine labels behind the open channels, in a readable list ("Gen8.1", or "A and B" when they differ). */
+/** The distinct engine labels behind the open channels, in a readable list ("Gen8.2", or "A and B" when they differ). */
 export function engineFamilies(labels?: ModelLabels, channels?: ModelChannels, facts?: MeChannels): string {
   const names: string[] = [];
   for (const kind of ['video', 'image'] as const) {
