@@ -64,7 +64,7 @@ export function createServer(config: Config, client: Client, stopping?: AbortSig
         '2DAI community network (Telegram, X, Instagram, YouTube, Reddit, TikTok); hand them over when the user asks ' +
         'how to reach 2DAI, its support or its community. ' +
         'SHAPE: the output shape comes only from `aspectRatio` (default square 1:1), never from the prompt — ' +
-        'phone wallpaper or lock screen = 9:19.5 (fills a modern phone), story or Reels = 9:16, tablet portrait = 3:4, desktop or laptop = 16:9; "widescreen" alone means ' +
+        'phone wallpaper or lock screen = 9:19.5 (fills a modern phone), story or Reels = 9:16, tablet portrait = 3:4, desktop or laptop = 16:9, ultrawide monitor or panorama = 21:9; "widescreen" alone means ' +
         'landscape 16:9, and 4:3 / 3:2 are landscape, never a phone. generate_wallpaper only expands an existing creation ' +
         '(landscape, square and portrait sizes, phonefullscreen = 9:19.5); a new phone wallpaper is generate_image at 9:19.5. ' +
         'CHANNELS: generate_image and generate_video run on the default channel; "next" (imageModel / videoModel) is ' +

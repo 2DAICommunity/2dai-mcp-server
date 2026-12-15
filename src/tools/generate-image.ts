@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import type { RegisterTool } from './types.js';
-import { ASPECT_RATIO_HINT, IMAGE_ASPECT_RATIOS } from './aspect-ratio.js';
+import { ASPECT_RATIO_HINT, IMAGE_ASPECT_RATIOS, aspectArgs } from './aspect-ratio.js';
 import { compact } from './args.js';
 import { allowNsfwArg, PROMPT_CAP_HINT, QUALITY_IDS, runGeneration } from './generation.js';
 import { handler } from '../result.js';
@@ -28,7 +28,7 @@ export const registerGenerateImage: RegisterTool = (server, ctx) => {
           .describe('Reference creations the image should follow (characters, products, places): up to 6, within the cap of the engine behind the channel (get_account → platform.engines.image.<channel>.maxRefCreationIds). Strict cap (TOO_MANY_REFS before any charge); each reference adds a surcharge.'),
         aspectRatio: z.enum(IMAGE_ASPECT_RATIOS).optional().describe(ASPECT_RATIO_HINT),
         quality: z.enum(QUALITY_IDS).optional().describe('Quality preset id — "fast", "normal", "high", "max", "ultra", "ultimate" — or "auto" (default, picked by tier). Pick an allowed id of get_account → qualities.image; recommendation.image names the best pick open to this account. Higher presets are tier-gated.'),
-        style: z.string().optional().describe('Style id, or "auto" (default) to let the server choose.'),
+        style: z.string().optional().describe('Style id from get_account → styles.image (for example "realistic", "anime", "watercolor"), or "auto" (default): the server picks one from the prompt. An unknown id is refused, uncharged.'),
         negativePrompt: z.string().max(20000).optional().describe(`Things to avoid in the image. Optional — applied at every preset. ${PROMPT_CAP_HINT}`),
         allowNSFW: allowNsfwArg(),
         enhance: z.boolean().optional().describe(
@@ -47,7 +47,7 @@ export const registerGenerateImage: RegisterTool = (server, ctx) => {
         prompt: args.prompt,
         imageModel: args.imageModel,
         refCreationIds: args.refCreationIds,
-        aspectRatio: args.aspectRatio,
+        ...aspectArgs(args.aspectRatio),
         quality: args.quality,
         style: args.style,
         negativePrompt: args.negativePrompt,

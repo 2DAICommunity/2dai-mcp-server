@@ -112,7 +112,7 @@ until an engine opens it. Leave both unset unless `get_account` shows a distinct
 - **Shape = `aspectRatio`, always passed.** The prompt never sets the shape and the default is a square `1:1`.
   Phone wallpaper or lock screen = `9:19.5` (fills a modern phone); story, Reels, TikTok = `9:16`; tablet upright or
   poster = `3:4`; book cover or character sheet = `2:3`; photo print or X post = `3:2`; tablet sideways or classic
-  monitor = `4:3`; desktop or laptop wallpaper, YouTube cover = `16:9`. "Widescreen" alone is landscape `16:9`; a
+  monitor = `4:3`; desktop or laptop wallpaper, YouTube cover = `16:9`; curved or ultrawide monitor, panorama = `21:9`. "Widescreen" alone is landscape `16:9`; a
   phone screen is `9:19.5`. For a device set (iPhone + iPad + MacBook), one picture per device in its own ratio. A
   phone result must come back with `height > width`.
 

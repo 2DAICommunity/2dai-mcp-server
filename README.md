@@ -270,8 +270,8 @@ only has when you ticked them at mint time.
 
 | Tool | What it does | Scope | Spends credit |
 |---|---|---|---|
-| `get_account` | Account status: credit, tier, key label/scopes/spend cap | read | no |
-| `generate_image` | Text-to-image (style/quality default to auto; `enhance: true` runs the TIXI prompt enhancer, off by default); up to 6 `refCreationIds` kept natively, legible text; `aspectRatio` sets the shape (phone wallpaper = `9:19.5`, story = `9:16`, desktop = `16:9`, default `1:1`) | generate | **yes** |
+| `get_account` | Account status: credit, tier, key label/scopes/spend cap, engines, the style ids | read | no |
+| `generate_image` | Text-to-image (style/quality default to auto; `enhance: true` runs the TIXI prompt enhancer, off by default); up to 6 `refCreationIds` kept natively, legible text; `aspectRatio` sets the shape (phone wallpaper = `9:19.5`, story = `9:16`, desktop = `16:9`, ultrawide = `21:9`, default `1:1`) | generate | **yes** |
 | `generate_with_refs` | Image from references on the Gen8 image engine: `character-ref` (1–6 shots of one character, face photos lock the face), `style-transfer` (1–6 style sources), `smart-edit` (edit refs[0] per the prompt, up to 5 support refs) | generate | **yes** |
 | `generate_video` | Animate a still creation into a short clip with sound (first frame + up to 6 references, optional ratio, optionally scored by an `upload_audio` reference); `enhance: true` lets TIXI write the brief on a `raw` style — every other style already runs TIXI | generate | **yes** |
 | `generate_similar` | Re-run an existing creation ("more like this one"); a repeat within the idempotency window answers with the first job, charged once | generate | **yes** |

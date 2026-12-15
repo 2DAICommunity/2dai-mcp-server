@@ -7,6 +7,21 @@ import {
 } from './engine-labels.js';
 
 type Kind = 'video' | 'image';
+/** `/v1/me → styles` (server 2.16.1+): the style ids a generation accepts, with their names. */
+export type StyleRow = { id: string; name: string; description?: string };
+export type AccountStyles = { image?: StyleRow[]; video?: StyleRow[] };
+const stylesOf = (me: Account): AccountStyles | undefined => {
+  const s = (me as Account & { styles?: unknown }).styles;
+  return s && typeof s === 'object' ? (s as AccountStyles) : undefined;
+};
+
+/** "Styles: images raw (Raw), realistic (Realistic)…; video …. Pass the id as style, or "auto"." — '' on an older server. */
+export function stylesLine(styles: AccountStyles | undefined): string {
+  const list = (rows: StyleRow[] | undefined) => (Array.isArray(rows) ? rows : []).filter(r => r && typeof r.id === 'string').map(r => `${r.id} (${r.name})`).join(', ');
+  const image = list(styles?.image), video = list(styles?.video);
+  if (!image && !video) return '';
+  return `Styles — images: ${image || 'none'}; video: ${video || 'none'}. Pass the id as style, or "auto" to let the server pick one from the prompt. `;
+}
 type Ch = 'default' | 'next';
 type Engine = { id: string; label: string };
 const PARAM: Record<Kind, string> = { video: 'videoModel', image: 'imageModel' };
@@ -219,6 +234,7 @@ export function accountReply(me: Account): { text: string; data: Record<string, 
     keyLines(me) + imageLines(v) + videoLines(v) +
     `Prompts up to ${me.promptMaxChars ?? 3000} characters on this account${me.promptMaxCharsNext ? ` (${me.promptMaxCharsNext.tier} raises it to ${me.promptMaxCharsNext.max})` : ''}. ` +
     studioLine(me.studio) +
+    stylesLine(stylesOf(me)) +
     `Powered by 2DAI's own ${models} on the 2DAI Private Cloud. ` +
     linksLine(me.links);
   const data = {
@@ -236,6 +252,7 @@ export function accountReply(me: Account): { text: string; data: Record<string, 
     ...(me.modelLabels ? { modelLabels: me.modelLabels } : {}),
     ...(videoNextOpen(v) ? { videoDurationsNext: v.durations.next, defaultVideoDurationNext: v.durations.nextValue } : {}),
     ...(me.studio ? { studio: me.studio } : {}),
+    ...(stylesOf(me) ? { styles: stylesOf(me) } : {}),
     recommendation: recommendation(v),
     platform: {
       ...(defaultEngine ? { model: defaultEngine.label } : {}),
@@ -262,7 +279,8 @@ export const registerGetAccount: RegisterTool = (server, ctx) => {
         'every quality preset per channel with this account\'s access (allowed / tier-locked), the recommended ' +
         'pick for images and video (recommendation), the video lengths with their tier locks, and the engine ' +
         'behind each image and video channel with what it takes (platform.engines: a summary plus the reference cap, ' +
-        'sound, aspect ratio and frame rate; modelLabels). Call this before ' +
+        'sound, aspect ratio and frame rate; modelLabels), and the style ids generate_image and generate_video accept ' +
+        '(styles.image / styles.video, each with its name). Call this before ' +
         'proposing generations — never probe presets or lengths by submitting: a locked one is refused at submit ' +
         'and wastes a round-trip. The response also carries the 2DAI stack info (platform.about) — hand it to the ' +
         'user when they ask what powers them — and the 2DAI links (platform.links): the Terms of Use, the privacy ' +

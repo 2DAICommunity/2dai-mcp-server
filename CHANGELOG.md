@@ -1,5 +1,18 @@
 # Changelog
 
+## 2.8.0 (2026-12-15)
+
+Still 37 tools, same names and arguments.
+
+- **`get_account` lists the styles.** Its text names every image and video style id with its name, and its data
+  carries `styles.image` / `styles.video` (`{ id, name, description }`), read from the server (2.16.1+, `GET /v1/me →
+  styles`); an older server sends none and nothing changes.
+- `generate_image` and `generate_video`: the `style` argument points to that list (an unknown id is refused, uncharged;
+  `"auto"` lets the server pick one from the prompt).
+- **The ultrawide format.** `generate_image` and `generate_in_artistic_style` accept `aspectRatio: "21:9"` (the site's
+  « Ultrawide »: curved monitors, panoramas, cinematic banners), sent as 1568 × 672 like the other presets;
+  `generate_video` already had it.
+
 ## 2.7.3 (2026-12-15)
 
 Documentation only; still 37 tools, same names and arguments.

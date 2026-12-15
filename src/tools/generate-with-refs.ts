@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import type { RegisterTool } from './types.js';
-import { ASPECT_RATIO_HINT, IMAGE_ASPECT_RATIOS } from './aspect-ratio.js';
+import { ASPECT_RATIO_HINT, IMAGE_ASPECT_RATIOS, aspectArgs } from './aspect-ratio.js';
 import { compact } from './args.js';
 import { allowNsfwArg, PROMPT_CAP_HINT, QUALITY_IDS, runGeneration, WAIT_HINT } from './generation.js';
 import { handler } from '../result.js';
@@ -46,7 +46,7 @@ export const registerGenerateWithRefs: RegisterTool = (server, ctx) => {
           tool: args.tool,
           refCreationIds: args.refCreationIds,
           prompt: args.prompt,
-          aspectRatio: args.aspectRatio,
+          ...aspectArgs(args.aspectRatio),
           quality: args.quality,
           allowNSFW: args.allowNSFW,
           extractionDirective: args.extractionDirective,
