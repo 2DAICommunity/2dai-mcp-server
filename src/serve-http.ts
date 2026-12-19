@@ -15,15 +15,28 @@
  *  valid, scoped and unrevoked. This server never inspects the key, never logs
  *  it, and never persists it. */
 
+import { createHash } from 'node:crypto';
 import { createServer as createHttpServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
+import { AuthError } from '2dai-cloud-sdk';
 import type { Config, HostedConfig } from './config.js';
 import { createClient, VERSION } from './context.js';
 import { createServer } from './server.js';
 
 /** The largest request body read: a 100 MB upload sent as base64 (about 134 MiB) plus its JSON-RPC envelope. A bigger
- *  one is refused before it is buffered, so one caller (even with a made-up key) cannot exhaust the shared process. */
+ *  one is refused before it is buffered. */
 export const MAX_BODY_BYTES = 140 * 1024 * 1024;
+
+/** What is read before the key is checked: every JSON-RPC message but an upload fits. Past it the reading waits until
+ *  the API accepts the key, so a made-up key never gets a large body buffered. */
+export const PREAUTH_BODY_BYTES = 1024 * 1024;
+
+/** Large bodies held at once, across every caller, until their response ends: one upload of the largest size, as a
+ *  body costs about four times its size in memory while it is parsed and sent on (the container has 1 GiB). */
+export const LARGE_BODY_BUDGET_BYTES = 160 * 1024 * 1024;
+
+const KEY_CHECK_TTL_MS = 5 * 60 * 1000;
+const KEY_CHECK_MAX = 1000;
 
 const BEARER_RE = /^Bearer\s+(\S+)$/i;
 const BARE_2DAI_KEY_RE = /^2dai_sk_\S+$/i;
@@ -60,39 +73,122 @@ function writeJson(res: ServerResponse, status: number, body: Record<string, unk
 
 class BodyTooLarge extends Error {}
 
-/** The request body, bounded: the declared length is checked first, then the bytes as they arrive. Past the limit the
- *  rest is drained unread, so the 413 still reaches the caller. */
-function readBody(req: IncomingMessage, limit: number): Promise<Buffer> {
+/** A body refused before it was read in full: the status, error code, message and headers of the answer. */
+class BodyRefused extends Error {
+  constructor(
+    readonly status: number,
+    readonly code: string,
+    message: string,
+    readonly headers: Record<string, string> = {},
+  ) {
+    super(message);
+  }
+}
+
+const verifiedKeys = new Map<string, number>();
+let largeBytesHeld = 0;
+
+/** Resolves once the API accepts the key (a positive answer is kept 5 min, by hash). A refused key → 401; an API that
+ *  cannot answer → 503, so a large body is never read on an unchecked key. */
+async function verifyKey(apiKey: string, hosted: HostedConfig): Promise<void> {
+  const id = createHash('sha256').update(apiKey).digest('hex');
+  if ((verifiedKeys.get(id) ?? 0) > Date.now()) return;
+  try {
+    await createClient({ ...hosted, apiKey }).me();
+  } catch (err) {
+    if (err instanceof AuthError) {
+      throw new BodyRefused(401, 'unauthorized', 'This API key was refused. Send a valid 2DAI API key.', { 'www-authenticate': 'Bearer realm="2dai-mcp"' });
+    }
+    throw new BodyRefused(503, 'key_check_unavailable', 'The API key could not be checked; retry in a moment.', { 'retry-after': '5' });
+  }
+  verifiedKeys.delete(id);
+  if (verifiedKeys.size >= KEY_CHECK_MAX) verifiedKeys.delete(verifiedKeys.keys().next().value!);
+  verifiedKeys.set(id, Date.now() + KEY_CHECK_TTL_MS);
+}
+
+/** Lets a large body in: checks the key, then reserves its bytes in the shared budget. Returns the release. */
+async function admitLarge(apiKey: string, hosted: HostedConfig, bytes: number): Promise<() => void> {
+  await verifyKey(apiKey, hosted);
+  if (largeBytesHeld > 0 && largeBytesHeld + bytes > LARGE_BODY_BUDGET_BYTES) {
+    throw new BodyRefused(503, 'busy', 'The server is taking another large upload; retry in a few seconds.', { 'retry-after': '5' });
+  }
+  largeBytesHeld += bytes;
+  let held = true;
+  return () => {
+    if (held) {
+      held = false;
+      largeBytesHeld -= bytes;
+    }
+  };
+}
+
+/** The request body, bounded: the declared length is checked first, then the bytes as they arrive. Past
+ *  PREAUTH_BODY_BYTES the reading waits for `admit` (key check + budget). The returned `release` frees the budget. */
+async function readBody(req: IncomingMessage, admit: (bytes: number) => Promise<() => void>): Promise<{ data: Buffer; release: () => void }> {
   const declared = Number(req.headers['content-length']);
-  if (Number.isFinite(declared) && declared > limit) return Promise.reject(new BodyTooLarge());
+  const known = req.headers['content-length'] !== undefined && Number.isFinite(declared) && declared >= 0;
+  if (known && declared > MAX_BODY_BYTES) throw new BodyTooLarge();
+  let release = (): void => {};
+  let admitted = known && declared > PREAUTH_BODY_BYTES;
+  if (admitted) release = await admit(declared);
+  if (req.destroyed) {
+    release();
+    throw new Error('The caller closed the connection before the request body ended.');
+  }
   return new Promise((resolve, reject) => {
     const chunks: Buffer[] = [];
     let size = 0;
-    const onData = (chunk: Buffer): void => {
-      size += chunk.length;
-      if (size <= limit) {
-        chunks.push(chunk);
-        return;
-      }
+    let settled = false;
+    const fail = (err: unknown): void => {
+      if (settled) return;
+      settled = true;
       req.off('data', onData);
       chunks.length = 0;
-      reject(new BodyTooLarge());
+      release();
+      reject(err);
+    };
+    const onData = (chunk: Buffer): void => {
+      size += chunk.length;
+      if (size > MAX_BODY_BYTES) {
+        fail(new BodyTooLarge());
+        return;
+      }
+      chunks.push(chunk);
+      if (!admitted && size > PREAUTH_BODY_BYTES) {
+        admitted = true;
+        req.pause();
+        admit(known ? declared : MAX_BODY_BYTES).then(
+          (r) => {
+            if (settled) return r();
+            release = r;
+            req.resume();
+          },
+          fail,
+        );
+      }
     };
     req.on('data', onData);
-    req.once('end', () => resolve(Buffer.concat(chunks)));
-    req.once('error', reject);
-    req.once('close', () => reject(new Error('The caller closed the connection before the request body ended.')));
+    req.once('end', () => {
+      if (settled) return;
+      settled = true;
+      const data = Buffer.concat(chunks);
+      chunks.length = 0;
+      resolve({ data, release });
+    });
+    req.once('error', fail);
+    req.once('close', () => fail(new Error('The caller closed the connection before the request body ended.')));
   });
 }
 
 /** The parsed JSON-RPC body of a POST. Text that is not JSON is passed on as is: the transport answers it with its own
  *  400 parse error, after its Accept and Content-Type checks. */
-async function parsedBody(req: IncomingMessage): Promise<unknown> {
-  const text = (await readBody(req, MAX_BODY_BYTES)).toString('utf8');
+async function parsedBody(req: IncomingMessage, admit: (bytes: number) => Promise<() => void>): Promise<{ body: unknown; release: () => void }> {
+  const { data, release } = await readBody(req, admit);
+  const text = data.toString('utf8');
   try {
-    return JSON.parse(text);
+    return { body: JSON.parse(text), release };
   } catch {
-    return text;
+    return { body: text, release };
   }
 }
 
@@ -146,8 +242,15 @@ async function handle(req: IncomingMessage, res: ServerResponse, hosted: HostedC
   let body: unknown;
   if (method === 'POST') {
     try {
-      body = await parsedBody(req);
+      const parsed = await parsedBody(req, (bytes) => admitLarge(apiKey, hosted, bytes));
+      body = parsed.body;
+      res.once('close', parsed.release);
     } catch (err) {
+      if (err instanceof BodyRefused) {
+        req.resume();
+        writeJson(res, err.status, { error: { code: err.code, message: err.message } }, { ...err.headers, connection: 'close' });
+        return;
+      }
       if (!(err instanceof BodyTooLarge)) throw err;
       req.resume();
       writeJson(

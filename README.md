@@ -7,7 +7,7 @@ other MCP apps generate images and video, upload references, browse the public f
 read your TIXI chats and run your Studio workflows **on your own 2DAI account**. 37 tools.
 
 - **Hosted** at `https://mcp.2dai.io`: add the address and your key to your AI app. Nothing to install.
-- **Local**: `npx -y 2dai-mcp-server` runs it on your machine over stdio (Node 18+).
+- **Local**: `npx -y 2dai-mcp-server` runs it on your machine over stdio (Node 22+).
 - Authenticates with a 2DAI API key (create one at **2dai.io → Dashboard → Integrations → API keys**).
 - Finished images come back as inline previews so the model can see what it made and iterate.
 
@@ -55,7 +55,7 @@ To change the key, remove the connector and add it again.
 ### Claude Desktop — bridge
 
 Claude Desktop skips `url` entries in `claude_desktop_config.json`. Use the `mcp-remote` bridge (started by `npx`,
-Node 18+), or the [local server](#local--npx--y-2dai-mcp-server):
+Node 22+), or the [local server](#local--npx--y-2dai-mcp-server):
 
 ```json
 {
@@ -210,7 +210,7 @@ with `Authorization: Bearer <your key>` (public creations need none). `upload_im
 
 ## Local — `npx -y 2dai-mcp-server`
 
-Runs on your machine over stdio (Node 18+). The key goes in the `TWODAI_API_KEY` environment variable — never in a
+Runs on your machine over stdio (Node 22+). The key goes in the `TWODAI_API_KEY` environment variable — never in a
 tool argument. The local server can read and save files inside the folder it runs in (`TWODAI_FILE_ACCESS=cwd`, the
 default).
 

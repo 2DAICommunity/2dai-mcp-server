@@ -1,5 +1,20 @@
 # Changelog
 
+## 2.8.1 (2026-12-19)
+
+Security and dependency update; still 37 tools, same names and arguments.
+
+- **Hosted server: the key is checked before a large body is read.** A request reads at most 1 MiB before its key is
+  known (every message but an upload fits). Past that, the reading waits until the 2DAI API accepts the key (a positive
+  answer is kept 5 minutes): a refused key gets 401 at once, an API that cannot answer gets 503 with `Retry-After`.
+  Before, any made-up key could make the server buffer up to 140 MiB, and three such requests at once ended the
+  process (out of memory, reproduced in a 1 GiB container).
+- **Hosted server: one large upload at a time.** Large bodies share a 160 MiB budget, held until their answer ends; a
+  second large upload sent meanwhile gets 503 with `Retry-After: 5` (the stdio server is unchanged). Smaller
+  requests are never held.
+- MCP SDK 1.32.3; no known vulnerability in the production dependencies.
+- Node 22 or later (`engines`): Node 18 and 20 are past their end of life.
+
 ## 2.8.0 (2026-12-15)
 
 Still 37 tools, same names and arguments.
