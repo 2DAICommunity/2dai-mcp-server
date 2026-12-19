@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.8.2 (2026-12-19)
+
+Release process only; still 37 tools, same names and arguments.
+
+- Published by **npm trusted publishing**: GitHub Actions authenticates to npm with its OIDC identity, and no npm
+  token is stored anywhere. Each version carries its npm provenance (the commit and workflow that built it).
+
 ## 2.8.1 (2026-12-19)
 
 Security and dependency update; still 37 tools, same names and arguments.
