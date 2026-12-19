@@ -1,5 +1,19 @@
 # Changelog
 
+## 2.8.3 (2026-12-19)
+
+Security update of the hosted server; still 37 tools, same names and arguments.
+
+- **Hosted server: a shared budget for bodies whose key is not checked yet.** Every request reads at most 1 MiB
+  before its key is known, and all those requests together now hold at most 64 MiB; past it the server answers
+  503 with `Retry-After` at once. Before, about 900 requests with made-up keys, each holding 1 MiB, could end the
+  process (out of memory in a 1 GiB container).
+- **Hosted server: a body still arriving after 10 seconds goes to the key check.** A made-up key gets 401 and its
+  bytes are freed; a real key on a slow link carries on.
+- **Hosted server: shorter header timeout.** Headers must arrive within 30 s (`headersTimeout`), and a request
+  must finish within 300 s (`requestTimeout`); long streamed answers are not cut. A client that hangs up frees its
+  buffer at once.
+
 ## 2.8.2 (2026-12-19)
 
 Release process only; still 37 tools, same names and arguments.

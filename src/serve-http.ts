@@ -35,6 +35,22 @@ export const PREAUTH_BODY_BYTES = 1024 * 1024;
  *  body costs about four times its size in memory while it is parsed and sent on (the container has 1 GiB). */
 export const LARGE_BODY_BUDGET_BYTES = 160 * 1024 * 1024;
 
+/** Bodies read before any key check (every body up to PREAUTH_BODY_BYTES), held at once across every caller until
+ *  their response ends. Past it a request is answered 503 at once: made-up keys can fill this budget, never the
+ *  container's memory (before, 900 bodies of 1 MiB that never ended were enough to end the process). */
+export const PREAUTH_BUDGET_BYTES = 64 * 1024 * 1024;
+
+/** Time a body has, once its headers are in, to arrive in full without a key check. A body still arriving then waits
+ *  for the API to check its key, as a large one does: a made-up key is answered 401 and its bytes are dropped, a valid
+ *  one (a slow link) carries on within REQUEST_TIMEOUT_MS. */
+export const PREAUTH_BODY_TIMEOUT_MS = 10_000;
+
+/** Node's limits for one request: its headers, then the whole request (an upload on a slow link). Node applies the
+ *  headers limit only while headers arrive, never to an idle keep-alive socket, so it need not outlive the
+ *  keep-alive timeout (which stays above the balancer's idle timeout). */
+export const HEADERS_TIMEOUT_MS = 30_000;
+export const REQUEST_TIMEOUT_MS = 300_000;
+
 const KEY_CHECK_TTL_MS = 5 * 60 * 1000;
 const KEY_CHECK_MAX = 1000;
 
@@ -73,6 +89,13 @@ function writeJson(res: ServerResponse, status: number, body: Record<string, unk
 
 class BodyTooLarge extends Error {}
 
+/** The caller hung up before its request body ended: nobody is left to answer, and nothing is logged. */
+class CallerGone extends Error {
+  constructor() {
+    super('The caller closed the connection before the request body ended.');
+  }
+}
+
 /** A body refused before it was read in full: the status, error code, message and headers of the answer. */
 class BodyRefused extends Error {
   constructor(
@@ -87,6 +110,7 @@ class BodyRefused extends Error {
 
 const verifiedKeys = new Map<string, number>();
 let largeBytesHeld = 0;
+let preauthBytesHeld = 0;
 
 /** Resolves once the API accepts the key (a positive answer is kept 5 min, by hash). A refused key → 401; an API that
  *  cannot answer → 503, so a large body is never read on an unchecked key. */
@@ -123,25 +147,55 @@ async function admitLarge(apiKey: string, hosted: HostedConfig, bytes: number): 
 }
 
 /** The request body, bounded: the declared length is checked first, then the bytes as they arrive. Past
- *  PREAUTH_BODY_BYTES the reading waits for `admit` (key check + budget). The returned `release` frees the budget. */
+ *  PREAUTH_BODY_BYTES, or after PREAUTH_BODY_TIMEOUT_MS, the reading waits for `admit` (key check + budget). Until
+ *  then the bytes count in the shared pre-auth budget. The returned `release` frees both budgets. */
 async function readBody(req: IncomingMessage, admit: (bytes: number) => Promise<() => void>): Promise<{ data: Buffer; release: () => void }> {
   const declared = Number(req.headers['content-length']);
   const known = req.headers['content-length'] !== undefined && Number.isFinite(declared) && declared >= 0;
   if (known && declared > MAX_BODY_BYTES) throw new BodyTooLarge();
-  let release = (): void => {};
+  let releaseLarge = (): void => {};
   let admitted = known && declared > PREAUTH_BODY_BYTES;
-  if (admitted) release = await admit(declared);
+  if (admitted) releaseLarge = await admit(declared);
   if (req.destroyed) {
-    release();
-    throw new Error('The caller closed the connection before the request body ended.');
+    releaseLarge();
+    throw new CallerGone();
   }
   return new Promise((resolve, reject) => {
     const chunks: Buffer[] = [];
     let size = 0;
     let settled = false;
+    let unchecked = 0;
+    const releaseUnchecked = (): void => {
+      preauthBytesHeld -= unchecked;
+      unchecked = 0;
+    };
+    const release = (): void => {
+      releaseUnchecked();
+      releaseLarge();
+    };
+    const checkKey = (): void => {
+      admitted = true;
+      clearTimeout(deadline);
+      req.pause();
+      admit(known ? declared : MAX_BODY_BYTES).then(
+        (r) => {
+          if (settled) return r();
+          releaseLarge = r;
+          releaseUnchecked();
+          req.resume();
+        },
+        fail,
+      );
+    };
+    const deadline = admitted
+      ? undefined
+      : setTimeout(() => {
+        if (!settled && !admitted) checkKey();
+      }, PREAUTH_BODY_TIMEOUT_MS);
     const fail = (err: unknown): void => {
       if (settled) return;
       settled = true;
+      clearTimeout(deadline);
       req.off('data', onData);
       chunks.length = 0;
       release();
@@ -153,30 +207,28 @@ async function readBody(req: IncomingMessage, admit: (bytes: number) => Promise<
         fail(new BodyTooLarge());
         return;
       }
-      chunks.push(chunk);
-      if (!admitted && size > PREAUTH_BODY_BYTES) {
-        admitted = true;
-        req.pause();
-        admit(known ? declared : MAX_BODY_BYTES).then(
-          (r) => {
-            if (settled) return r();
-            release = r;
-            req.resume();
-          },
-          fail,
-        );
+      if (!admitted) {
+        if (preauthBytesHeld + chunk.length > PREAUTH_BUDGET_BYTES) {
+          fail(new BodyRefused(503, 'busy', 'The server is busy; retry in a few seconds.', { 'retry-after': '5' }));
+          return;
+        }
+        preauthBytesHeld += chunk.length;
+        unchecked += chunk.length;
       }
+      chunks.push(chunk);
+      if (!admitted && size > PREAUTH_BODY_BYTES) checkKey();
     };
     req.on('data', onData);
     req.once('end', () => {
       if (settled) return;
       settled = true;
+      clearTimeout(deadline);
       const data = Buffer.concat(chunks);
       chunks.length = 0;
       resolve({ data, release });
     });
-    req.once('error', fail);
-    req.once('close', () => fail(new Error('The caller closed the connection before the request body ended.')));
+    req.once('error', () => fail(new CallerGone()));
+    req.once('close', () => fail(new CallerGone()));
   });
 }
 
@@ -251,6 +303,7 @@ async function handle(req: IncomingMessage, res: ServerResponse, hosted: HostedC
         writeJson(res, err.status, { error: { code: err.code, message: err.message } }, { ...err.headers, connection: 'close' });
         return;
       }
+      if (err instanceof CallerGone) return;
       if (!(err instanceof BodyTooLarge)) throw err;
       req.resume();
       writeJson(
@@ -320,7 +373,13 @@ export function startHttpServer(hosted: HostedConfig): void {
   });
 
   // Malformed HTTP frames must not take the whole process down.
-  httpServer.on('clientError', (err, socket) => {
+  // A caller hanging up mid-request (HPE_INVALID_EOF_STATE, ECONNRESET) is not logged: one line per hang-up let
+  // anyone fill the container logs.
+  httpServer.on('clientError', (err: NodeJS.ErrnoException, socket) => {
+    if (err.code === 'HPE_INVALID_EOF_STATE' || err.code === 'ECONNRESET') {
+      socket.destroy();
+      return;
+    }
     process.stderr.write(`[2dai-mcp-server] client error: ${err.message}\n`);
     try {
       socket.end('HTTP/1.1 400 Bad Request\r\n\r\n');
@@ -333,7 +392,8 @@ export function startHttpServer(hosted: HostedConfig): void {
   // sockets 4000 s) Node's default 5 s keep-alive makes the balancer reuse
   // sockets we already closed → 502s after a burst. Outlive the balancer.
   httpServer.keepAliveTimeout = hosted.keepAliveTimeoutMs;
-  httpServer.headersTimeout = hosted.keepAliveTimeoutMs + 5_000;
+  httpServer.headersTimeout = HEADERS_TIMEOUT_MS;
+  httpServer.requestTimeout = REQUEST_TIMEOUT_MS;
   httpServer.listen(hosted.port, hosted.bindHost, () => {
     process.stderr.write(`[2dai-mcp-server] http ready on ${hosted.bindHost}:${hosted.port} (version ${VERSION})\n`);
   });
