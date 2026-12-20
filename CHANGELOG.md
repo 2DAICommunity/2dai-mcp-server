@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.8.4 (2026-12-19)
+
+Wording only; still 37 tools, same names and arguments.
+
+- `get_workflow` describes `FOLDER_GONE` with the Studio's new box name, « Save to collection » (the 2DAI Studio
+  renamed its Folder box « Collection » and its Save box « Save to collection »; box ids and `folderId` unchanged).
+
 ## 2.8.3 (2026-12-19)
 
 Security update of the hosted server; still 37 tools, same names and arguments.

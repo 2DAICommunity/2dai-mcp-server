@@ -44,7 +44,7 @@ export const registerGetWorkflow: RegisterTool = (server, ctx) => {
       description:
         'One Studio workflow as a readable summary (never the raw graph): its boxes in order, the input boxes a run ' +
         'may change (inputs: boxId, settings with key, type, value, options), the issues that block a run (e.g. ' +
-        'FOLDER_GONE: a Save box files into a deleted collection — fixed by the user in the Studio editor), its task, ' +
+        'FOLDER_GONE: a Save to collection box files into a deleted collection — fixed by the user in the Studio editor), its task, ' +
         'the live run and the 5 latest runs. Needs the "studio" scope with "read". Read it before run_workflow or ' +
         'manage_task to know the boxIds and keys. Costs nothing and changes nothing.',
       inputSchema: {
