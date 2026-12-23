@@ -434,9 +434,11 @@ falls back to `TWODAI_API_BASE`, which may be a private address), plus:
 - **Links.** `get_account` ends with the Terms of Use, the privacy policy, the website and every 2DAI community
   network, and returns them in `platform.links` (`website`, `terms`, `privacy`, `socials: [{ id, name, description,
   url }]`), read from the API so they never go stale.
-- **Content rating is not an error.** Every output carries `nsfwLabel` / `nsfwRate`: SFW (under 0.6, safe for
-  everyone, children included), Suggestive (0.6, an adult audience but safe for work: also a real-looking woman in
-  nightwear, a real-looking mermaid or a cabaret costume, while the same covered scene drawn as anime is SFW),
+- **Content rating is not an error.** Every output carries `nsfwLabel` / `nsfwRate`: SFW (under 0.6: 0 is safe for
+  everyone, children of 12 and under included; 0.4 is for teens and up, a little more skin with nothing sexy, a kiss,
+  men's swimwear, a horror image, a realistic firearm held, a fight with no injury, alcohol or smoking), Suggestive
+  (0.6, an adult audience but safe for work: women's swimwear, lingerie, also a real-looking woman in nightwear, a
+  real-looking mermaid or a cabaret costume, while the same covered scene drawn as anime is SFW),
   Near-nude (0.8) and Adult NSFW (0.99), both not safe for work, and Prohibited (1.0). From Near-nude (0.8) the
   reply adds `contentRestricted: true`: the generation succeeded and was charged, the creation is kept but masked
   in the owner's drive, cannot be published, and its caption is withheld (`get_creation` returns it). Hand over

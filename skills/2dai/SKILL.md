@@ -147,10 +147,12 @@ the loop.
 ## 7. Content rating — a flagged result is not an error
 
 - Every output is rated by the platform's classifier: `nsfwLabel` SFW / Suggestive / Near-nude / Adult NSFW /
-  Prohibited, `nsfwRate` 0..1. Suggestive (0.6) changes nothing.
-- Audience: SFW (under 0.6) is safe for everyone, children included; Suggestive (0.6) is for an adult audience but
-  safe for work (also a real-looking woman in nightwear or getting ready for bed, a real-looking mermaid even covered,
-  a cabaret, burlesque or showgirl costume; the same covered scene drawn as anime or a cartoon is SFW); Near-nude
+  Prohibited, `nsfwRate` 0..1. SFW (0 or 0.4) and Suggestive (0.6) change nothing.
+- Audience: SFW at 0 is safe for everyone, children of 12 and under included; SFW at 0.4 is for teens and up (a little
+  more skin with nothing sexy, a kiss, men's swimwear, a horror image, a realistic firearm held, a fight with no injury,
+  alcohol or smoking); Suggestive (0.6) is for an adult audience but safe for work (women's swimwear, lingerie, also a
+  real-looking woman in nightwear or getting ready for bed, a real-looking mermaid even covered, a cabaret, burlesque or
+  showgirl costume; the same covered scene drawn as anime or a cartoon is SFW); Near-nude
   (0.8) and Adult NSFW (0.99) are not safe for work; Prohibited (1.0) is refused.
 - From Near-nude (0.8) up the reply carries `contentRestricted: true`: the creation **succeeded and was charged**,
   it is stored in the owner's drive but **masked** there until they reveal it, it **cannot be published**, and the
