@@ -111,9 +111,10 @@ function nextState(v: View, kind: Kind): 'closed' | 'same' | 'distinct' {
   return v.engine(kind, 'default')?.id === n.id ? 'same' : 'distinct';
 }
 
-function presetList(list: QualityPreset[] | undefined, keyCapped: boolean): string {
+function presetList(list: QualityPreset[] | undefined, keyCapped: boolean, baseFps?: number): string {
   if (!list?.length) return '';
-  const allowed = list.filter(q => q.allowed).map(q => q.id + (q.recommended ? ' (recommended)' : ''));
+  const fps = (q: QualityPreset & { outputFps?: number }) => (typeof q.outputFps === 'number' && q.outputFps > 0 && q.outputFps !== baseFps ? ` (${q.outputFps} fps)` : '');
+  const allowed = list.filter(q => q.allowed).map(q => q.id + (q.recommended ? ' (recommended)' : '') + fps(q));
   const locked = list.filter(q => !q.allowed).map(q => q.id);
   return `presets ${allowed.length ? allowed.join(', ') : 'none'}` +
     (locked.length ? ` — locked on this tier${keyCapped ? ' or by this key\'s policy' : ''}: ${locked.join(', ')}` : '');
@@ -176,11 +177,11 @@ function videoLines(v: View): string {
   const main = v.videoAllowed === false
     ? `${head(v, 'video', 'generate_video')}: locked on this tier — see Dashboard → Tiers. `
     : `${head(v, 'video', 'generate_video')}: ` +
-      [presetList(v.presets.video, v.videoCapped), durationList(v.durations.default, v.durations.defaultValue)].filter(Boolean).join('; ') + '. ';
+      [presetList(v.presets.video, v.videoCapped, v.facts('video', 'default')?.outputFps), durationList(v.durations.default, v.durations.defaultValue)].filter(Boolean).join('; ') + '. ';
   if (nextState(v, 'video') !== 'distinct' || !videoNextOpen(v)) return main + nextSummary(v, 'video') + ' ';
   if (!v.keyReachesNext) return main + `${nextSummary(v, 'video')} ${POLICY_STOPS_AT_DEFAULT}`;
   return main + `${nextSummary(v, 'video')} With videoModel "next": ` +
-    [durationList(v.durations.next, v.durations.nextValue), presetList(v.presets.videoNext, v.videoCapped)].filter(Boolean).join('; ') + '. ';
+    [durationList(v.durations.next, v.durations.nextValue), presetList(v.presets.videoNext, v.videoCapped, v.facts('video', 'next')?.outputFps)].filter(Boolean).join('; ') + '. ';
 }
 
 /** Sent only to a key with the `studio` scope and no key policy. */

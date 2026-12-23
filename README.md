@@ -373,7 +373,8 @@ falls back to `TWODAI_API_BASE`, which may be a private address), plus:
 - **Presets.** Image: `max` is the recommended everyday pick (best balance of detail and price); `ultimate` is the
   highest resolution for final masters; `fast` / `normal` are for drafts. Video: `high` at **5 seconds** is the
   recommended shot; `ultimate` is the highest resolution with the longest wait. On images and video alike, `max`,
-  `ultra` and `ultimate` finish with a model upscale (a second pass), so they take longer. Every preset above `normal` (image)
+  `ultra` and `ultimate` finish with a model upscale (a second pass), so they take longer; their clips come out at 48 fps
+  instead of 24. Every preset above `normal` (image)
   or `fast` (video) is tier-gated — `get_account` lists what the connected account may submit and the best pick open
   to it (`recommendation`), so never probe presets.
 - **Channels and engines.** `get_account` names the engine behind each image and video channel and what it takes

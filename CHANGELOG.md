@@ -4,6 +4,10 @@
 
 Labels and messages; still 37 tools, same names and arguments. Requires `2dai-cloud-sdk` ^3.8.2.
 
+- **Video frame rate per preset**: `max`, `ultra` and `ultimate` video clips come out at 48 fps (their second pass
+  doubles the frames). `get_account` marks a preset whose rate differs from the engine's (« max (48 fps) »), read
+  from the `outputFps` each video preset of `/v1/me` now carries.
+
 - **Content rating: the 0.4 step is « SFW 13+ »**, the name the 2DAI site uses. `nsfwLabel` now reads `SFW` below
   0.4, `SFW 13+` from 0.4 to below 0.6 (safe for teens and up), then `Suggestive`, `Near-nude`, `Adult NSFW` and
   `Prohibited` as before. A `SFW 13+` result adds one line to the reply (« Content rating: SFW 13+ (0.40). ») like a
