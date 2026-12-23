@@ -51,8 +51,8 @@ export function createServer(config: Config, client: Client, stopping?: AbortSig
         'drive (login prompt if needed). ' + bytesSentence +
         'Every generation reply also carries an inline preview image so you can see ' +
         'what came out without an extra call. ' +
-        'CONTENT: generation replies include `nsfwLabel` (SFW / Suggestive / Near-nude / Adult NSFW / ' +
-        'Prohibited) and `nsfwRate` (0..1). From Near-nude (rate ≥ 0.8) the reply also carries ' +
+        'CONTENT: generation replies include `nsfwLabel` (SFW / SFW 13+ / Suggestive / Near-nude / Adult NSFW / ' +
+        'Prohibited) and `nsfwRate` (0..1); SFW 13+ (0.4) is safe for teens and up. From Near-nude (rate ≥ 0.8) the reply also carries ' +
         '`contentRestricted: true`: the generation succeeded and was charged, the creation is kept but ' +
         'masked in the owner\'s drive, cannot be published, and its `description` is withheld from the ' +
         'generation reply — call get_creation for the caption if the user needs it. Never present a ' +
@@ -85,8 +85,10 @@ export function createServer(config: Config, client: Client, stopping?: AbortSig
         'scope). This server never creates, duplicates or edits a workflow graph. Before any run, quote it ' +
         '(run_workflow quoteOnly: true, free) and tell the user the price; run only with maxCostUsd the user agreed to. ' +
         'A run waits about 45 s, then returns its runId: follow it with check_run, never start it again. A task spends ' +
-        'on its own schedule within its daily cap: say so when you create or turn one on. FOLDER_GONE means a box files ' +
-        'into a deleted Cloud collection: the user fixes it in the Studio editor (viewUrl). manage_item_folders handles ' +
+        'on its own schedule within its daily cap: say so when you create or turn one on. FOLDER_GONE means a box uses ' +
+        'a deleted Cloud collection (a Save to collection or Move to collection box files into it, a Collection box names ' +
+        'it, a Made from or Creations of box reads it) or a task watches one: the user fixes it in the Studio editor ' +
+        '(viewUrl). manage_item_folders handles ' +
         'the chat and Studio folders.',
     },
   );

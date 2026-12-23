@@ -1,5 +1,24 @@
 # Changelog
 
+## 2.8.5 (2026-12-23)
+
+Labels and messages; still 37 tools, same names and arguments. Requires `2dai-cloud-sdk` ^3.8.2.
+
+- **Content rating: the 0.4 step is « SFW 13+ »**, the name the 2DAI site uses. `nsfwLabel` now reads `SFW` below
+  0.4, `SFW 13+` from 0.4 to below 0.6 (safe for teens and up), then `Suggestive`, `Near-nude`, `Adult NSFW` and
+  `Prohibited` as before. A `SFW 13+` result adds one line to the reply (« Content rating: SFW 13+ (0.40). ») like a
+  `Suggestive` one; nothing else changes for the creation. The server instructions list the six labels.
+- **A watermarked download the file store cannot stamp right now** (HTTP 503 « … watermark failed, retry shortly »,
+  `Retry-After: 10`) gets its own message: the creation is fine, nothing was charged, wait about 10 s and fetch again,
+  without looping. It reads the same whether the SDK names the error `WATERMARK_BUSY` (from 2dai-cloud-sdk 3.8.3) or
+  passes the store's sentence through, as 3.8.2 does. Before, it read « 2DAI API error […]: Request failed (…, HTTP
+  503) ».
+- **`FOLDER_GONE`** names the Studio's « Collection » box (the message said « Folder input box »), and the server
+  instructions and `get_workflow` cover every case the API raises: a Save to collection or Move to collection box
+  that files into a deleted collection, a Collection box that names one, a Made from or Creations of box that reads
+  one, or a task that watches one.
+- Depends on `2dai-cloud-sdk` ^3.8.2 (was ^3.7.1).
+
 ## 2.8.4 (2026-12-19)
 
 Wording only; still 37 tools, same names and arguments.
@@ -52,7 +71,7 @@ Still 37 tools, same names and arguments.
   styles`); an older server sends none and nothing changes.
 - `generate_image` and `generate_video`: the `style` argument points to that list (an unknown id is refused, uncharged;
   `"auto"` lets the server pick one from the prompt).
-- **The ultrawide format.** `generate_image` and `generate_in_artistic_style` accept `aspectRatio: "21:9"` (the site's
+- **The ultrawide format.** `generate_image`, `generate_with_refs` and `generate_in_artistic_style` accept `aspectRatio: "21:9"` (the site's
   « Ultrawide »: curved monitors, panoramas, cinematic banners), sent as 1568 × 672 like the other presets;
   `generate_video` already had it.
 

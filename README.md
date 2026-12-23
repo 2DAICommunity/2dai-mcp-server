@@ -282,7 +282,7 @@ only has when you ticked them at mint time.
 | `upload_image` | Upload a local image / base64 as a reference (hosted: base64 only) | generate | no |
 | `upload_audio` | Upload a local MP3 / base64 as the audio reference of a video clip (`audioCreationId` + `audioUse` on `generate_video`) | generate | no |
 | `download_creation` | Save the full-resolution asset to disk, or return an inline preview (hosted: inline preview + `downloadUrl`) | read | no |
-| `get_creation` | Fetch one creation row by id — same slim shape as `list_creations` rows. Opt-in path for the vision-derived caption when a generation reply gates it (NSFW ≥ Near-nude) | read | no |
+| `get_creation` | Fetch one creation row by id — same shape as `list_creations` rows, with the full prompt and description. Opt-in path for the vision-derived caption when a generation reply gates it (NSFW ≥ Near-nude) | read | no |
 | `list_creations` | Page, search, sort and filter the library (folders, folder groups, trash, activity lenses, smart collections, shared folders, random pick; likes, type, aspect ratio, dates, NSFW block). Rows include `nsfwFlagged`/`nsfwRate` so agents can apply their own safeguards | read | no |
 | `browse_feed` | Page through the public feed (other creators' published work) | read | no |
 | `list_folders` | Page through the account's folders | read | no |
@@ -323,8 +323,8 @@ wallet data, mint a key with the `finance` scope.
   `quoteOnly: true`, free), then run with the `maxCostUsd` the user agreed to: a quote above it is refused uncharged
   (`COST_ABOVE_MAX`), and during the run a paid step that would pass it is not charged and stops the run, resumable. Every paid step is charged through the key (its spend cap, its Usage). One live run per
   workflow: a second one answers `RUN_IN_PROGRESS` with the live `runId`. A task created through the API is on by
-  default and spends on its own schedule within its daily cap, not the key's cap. `FOLDER_GONE` (a box files into a
-  deleted Cloud collection) is fixed in the Studio editor.
+  default and spends on its own schedule within its daily cap, not the key's cap. `FOLDER_GONE` (a box uses a
+  deleted Cloud collection, or a task watches one) is fixed in the Studio editor.
 - **Bot, community and partner keys** (keys with a policy) get 403 `KEY_POLICY_FORBIDDEN` on chats, Studio and the
   wallet tools. Your Terms of Use status never blocks a key here; a task still skips its slots while the account's
   Terms are behind.
@@ -372,7 +372,8 @@ falls back to `TWODAI_API_BASE`, which may be a private address), plus:
 
 - **Presets.** Image: `max` is the recommended everyday pick (best balance of detail and price); `ultimate` is the
   highest resolution for final masters; `fast` / `normal` are for drafts. Video: `high` at **5 seconds** is the
-  recommended shot; `ultimate` is the highest resolution with the longest wait. Every preset above `normal` (image)
+  recommended shot; `ultimate` is the highest resolution with the longest wait. On images and video alike, `max`,
+  `ultra` and `ultimate` finish with a model upscale (a second pass), so they take longer. Every preset above `normal` (image)
   or `fast` (video) is tier-gated — `get_account` lists what the connected account may submit and the best pick open
   to it (`recommendation`), so never probe presets.
 - **Channels and engines.** `get_account` names the engine behind each image and video channel and what it takes
@@ -382,7 +383,7 @@ falls back to `TWODAI_API_BASE`, which may be a private address), plus:
 - **Lengths.** A clip runs at the length asked, in exact seconds: `get_account` lists the lengths the account may
   submit (`videoDurations`, tier lock resolved); any other length is refused with `INVALID_DURATION`, uncharged.
 - **Images** keep up to 6 `refCreationIds`
-  natively, renders legible text and honours long literal prompts — describe the scene
+  natively, render legible text and honour long literal prompts — describe the scene
   plainly rather than in keyword lists. Same quality ids, priced on render time, and every reference adds a
   surcharge (+7 % each). `get_account` reports the presets open to the account (`qualities`, `canUseImageNext` for the `next`
   channel); a submit below a gate is refused with the tier that opens it, uncharged.
@@ -413,6 +414,12 @@ falls back to `TWODAI_API_BASE`, which may be a private address), plus:
   status fails (a 429, a 5xx, the network), or the hosted server restarts, the reply is not an error: it carries the
   `queueId` (`pending: true`) or the `runId` and says the job keeps running. Collect it with `check_generation` /
   `check_run`; never submit it again, that would be charged twice.
+- **A watermarked file can be briefly unavailable.** When the watermark cannot be applied right now, a download is
+  never served without it: it answers HTTP 503 « … watermark failed, retry shortly » with `Retry-After: 10` (the SDK
+  names it `WATERMARK_BUSY` from 2dai-cloud-sdk 3.8.3). The local server's `savePath` download already tries three
+  times, waiting the `Retry-After` in between, then says « The watermark could not be applied to this file right
+  now … »; a `downloadUrl` fetch gets the 503 itself. The creation is fine and nothing was charged: wait about 10 s
+  and fetch again, without looping.
 - **A repeat is charged once.** Every `generate_*` tool sends an idempotency token: the same call made again within
   30 s (`TWODAI_IDEMPOTENCY_WINDOW_MS`) is refused by the server, and the tool answers with the first job instead
   (`duplicate: true`, « charged once, not a second time »).
@@ -434,9 +441,9 @@ falls back to `TWODAI_API_BASE`, which may be a private address), plus:
 - **Links.** `get_account` ends with the Terms of Use, the privacy policy, the website and every 2DAI community
   network, and returns them in `platform.links` (`website`, `terms`, `privacy`, `socials: [{ id, name, description,
   url }]`), read from the API so they never go stale.
-- **Content rating is not an error.** Every output carries `nsfwLabel` / `nsfwRate`: SFW (under 0.6: 0 is safe for
-  everyone, children of 12 and under included; 0.4 is for teens and up, a little more skin with nothing sexy, a kiss,
-  men's swimwear, a horror image, a realistic firearm held, a fight with no injury, alcohol or smoking), Suggestive
+- **Content rating is not an error.** Every output carries `nsfwLabel` / `nsfwRate`: SFW (0, safe for everyone,
+  children of 12 and under included), SFW 13+ (0.4, safe for teens and up: a little more skin with nothing sexy, a
+  kiss, men's swimwear, a horror image, a realistic firearm held, a fight with no injury, alcohol or smoking), Suggestive
   (0.6, an adult audience but safe for work: women's swimwear, lingerie, also a real-looking woman in nightwear, a
   real-looking mermaid or a cabaret costume, while the same covered scene drawn as anime is SFW),
   Near-nude (0.8) and Adult NSFW (0.99), both not safe for work, and Prohibited (1.0). From Near-nude (0.8) the

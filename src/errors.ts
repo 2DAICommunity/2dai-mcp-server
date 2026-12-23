@@ -43,8 +43,8 @@ const CODE_MESSAGES: Record<string, (d: Details, said: string | undefined, err: 
     `COST_ABOVE_MAX: the quote ceiling${money(d.costUsd) ? ` (${money(d.costUsd)})` : ''} is above maxCostUsd` +
     `${money(d.maxCostUsd) ? ` (${money(d.maxCostUsd)})` : ''}. Nothing was charged — ask the user before raising maxCostUsd.`,
   FOLDER_GONE: (_d, said) =>
-    `FOLDER_GONE: ${said ?? 'a box of this workflow files into a deleted collection.'} Nothing was charged. The user picks ` +
-    'another collection in the Studio editor (get_workflow → viewUrl); this server never edits a workflow. A Folder input box ' +
+    `FOLDER_GONE: ${said ?? 'a box of this workflow uses a deleted collection (or the task watches one).'} Nothing was charged. The user picks ` +
+    'another collection in the Studio editor (get_workflow → viewUrl); this server never edits a workflow. A Collection box ' +
     'can also take another collection through inputs.',
   TURN_IN_PROGRESS: () => 'TURN_IN_PROGRESS: TIXI is writing a reply in this chat. Nothing changed — try again when the reply is done.',
   STUDIO_PAUSED: (_d, said) => `STUDIO_PAUSED: ${said ?? 'Studio is paused for a short while.'} Nothing was charged — try again later, do not loop.`,
@@ -241,12 +241,27 @@ function validationMessage(err: ValidationError, context: ErrorContext): string 
   return sentence('Invalid request', err.message);
 }
 
+/** A watermarked download the file store could not stamp right now (503 + Retry-After): `WATERMARK_BUSY` from SDK 3.8.3,
+ *  the store's own sentence (« Video / Image watermark failed, retry shortly ») as the code with an older SDK. */
+function isWatermarkBusy(err: ApiError): boolean {
+  return err.code === 'WATERMARK_BUSY' || /^(video|image) watermark failed\b/i.test(err.code);
+}
+
+function watermarkBusyMessage(err: ApiError): string {
+  const d = (err.details ?? {}) as Details;
+  const wait = [d.retryAfterS, d.details?.retryAfterS].find((v): v is number => typeof v === 'number' && Number.isFinite(v) && v > 0);
+  return `${err.code === 'WATERMARK_BUSY' ? 'WATERMARK_BUSY: the' : 'The'} watermark could not be applied to this file right now ` +
+    '(HTTP 503; a watermarked file is never served without it). The creation is fine and nothing was charged — wait about ' +
+    `${Math.round(wait ?? 10)} s (Retry-After) and fetch it again, without looping.`;
+}
+
 /** Turns an SDK error into one sentence the model can both relay and act on.
  *  Every tool returns these as `isError: true` results rather than throwing —
  *  an exception escaping a handler tears down the stdio connection and the host
  *  reports "server crashed" instead of showing the reason. */
 export function describeError(err: unknown, context: ErrorContext = {}): string {
   if (!(err instanceof ApiError)) return err instanceof Error ? err.message : String(err);
+  if (isWatermarkBusy(err)) return watermarkBusyMessage(err);
   if (Object.prototype.hasOwnProperty.call(CODE_MESSAGES, err.code)) {
     return CODE_MESSAGES[err.code]!((err.details ?? {}) as Details, serverSentence(err), err);
   }

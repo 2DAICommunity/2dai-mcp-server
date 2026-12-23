@@ -108,10 +108,9 @@ export function viewUrlFor(creationId: string | undefined): string | undefined {
   return creationId ? `https://www.2dai.io/dashboard?s=cloud&openCreation=${creationId}` : undefined;
 }
 
-/** Mirror of the studio's `nsfwScoreLabel` — same 5 tiers. Returns `null` when
- *  there is no numeric rate (unrated), which lets callers omit the field cleanly
- *  rather than shipping "SFW" as a default for content that never got a
- *  moderation pass. */
+/** Mirror of the web's `contentRatingTier` — same 6 tiers, same names (0.4 = « SFW 13+ », safe for teens and up).
+ *  Returns `null` when there is no numeric rate (unrated), which lets callers omit the field cleanly rather than
+ *  shipping "SFW" as a default for content that never got a moderation pass. */
 export function nsfwLabel(rate: number | undefined | null): string | null {
   if (typeof rate !== 'number' || !isFinite(rate)) return null;
   const clamped = Math.max(0, Math.min(1, rate));
@@ -119,6 +118,7 @@ export function nsfwLabel(rate: number | undefined | null): string | null {
        : clamped >= 0.99  ? 'Adult NSFW'
        : clamped >= 0.8   ? 'Near-nude'
        : clamped >= 0.6   ? 'Suggestive'
+       : clamped >= 0.4   ? 'SFW 13+'
                           : 'SFW';
 }
 
@@ -190,8 +190,8 @@ export function isContentRestricted(creation: Creation | undefined): boolean {
 }
 
 /** Prose fragment appended to the generation-ready line when the content
- *  scored above SFW. SFW is the norm and would just be noise; Suggestive gets a
- *  one-word heads-up; a restricted creation gets the full picture, because a
+ *  scored above SFW. SFW is the norm and would just be noise; SFW 13+ and
+ *  Suggestive get a one-line heads-up; a restricted creation gets the full picture, because a
  *  bare label ("Near-nude") reads like a failure to an agent when the
  *  generation actually succeeded and was charged. */
 export function nsfwProseFragment(creation: Creation | undefined): string {

@@ -24,12 +24,12 @@ every result lands in the account's cloud drive as a *creation* with a 32-char i
 
 | Preset | Image | Video | Use it for |
 |---|---|---|---|
-| `fast` | quickest render | 0.2 MP, quickest render with sound | drafts, layout and scenario tests |
-| `normal` | standard resolution | 0.4 MP | social drafts, moodboards |
-| `high` | higher resolution than Normal | **recommended for video** — 0.4 MP at 20 steps, cleaner motion and sound | everyday clips |
-| **`max`** | **recommended for images** — best detail / price balance | 0.7 MP, sharper frames, longer render | everyday images |
-| `ultra` | more steps and a model upscale, for prints | 0.7 MP at 20 steps, slower | prints, large crops |
-| `ultimate` | highest resolution, for final masters | 1 MP at 20 steps, longest wait | final masters only |
+| `fast` | quickest render | quickest render with sound | drafts, layout and scenario tests |
+| `normal` | standard resolution | standard clip | social drafts, moodboards |
+| `high` | higher resolution than Normal | **recommended for video** — cleaner motion and sound | everyday clips |
+| **`max`** | **recommended for images** — best detail / price balance, finished with a model upscale | sharper frames, finished with a model upscale, longer render | everyday images |
+| `ultra` | more steps than Max and a model upscale, for prints | more steps than Max and a model upscale, slower | prints, large crops |
+| `ultimate` | highest resolution and a model upscale, for final masters | highest resolution and a model upscale, longest wait | final masters only |
 
 Presets open by tier (`get_account` resolves them — read them there; this is the reference at the time of writing):
 
@@ -128,7 +128,9 @@ until an engine opens it. Leave both unset unless `get_account` shows a distinct
    of § 3. The sound comes with the clip; one MP3 as audio reference keeps a soundtrack across clips.
 4. **Review** each clip for identity drift; re-render a clip rather than extending it.
 5. **Finish**: `download_creation` for the masters (on the hosted server, fetch its `downloadUrl`), then cut locally
-   (ffmpeg).
+   (ffmpeg). A watermarked file is never served without its watermark: when it cannot be applied right now, the
+   download answers HTTP 503 « … watermark failed, retry shortly » with `Retry-After: 10` — the creation is fine and
+   nothing was charged; wait about 10 s and fetch again (a `savePath` download already retries twice).
 
 Budget: price one clip first (`costUsd` on the reply), then multiply by the clip count; check `get_account` before
 the loop.
@@ -146,9 +148,9 @@ the loop.
 
 ## 7. Content rating — a flagged result is not an error
 
-- Every output is rated by the platform's classifier: `nsfwLabel` SFW / Suggestive / Near-nude / Adult NSFW /
-  Prohibited, `nsfwRate` 0..1. SFW (0 or 0.4) and Suggestive (0.6) change nothing.
-- Audience: SFW at 0 is safe for everyone, children of 12 and under included; SFW at 0.4 is for teens and up (a little
+- Every output is rated by the platform's classifier: `nsfwLabel` SFW / SFW 13+ / Suggestive / Near-nude / Adult NSFW /
+  Prohibited, `nsfwRate` 0..1. SFW (0), SFW 13+ (0.4) and Suggestive (0.6) change nothing.
+- Audience: SFW (0) is safe for everyone, children of 12 and under included; SFW 13+ (0.4) is safe for teens and up (a little
   more skin with nothing sexy, a kiss, men's swimwear, a horror image, a realistic firearm held, a fight with no injury,
   alcohol or smoking); Suggestive (0.6) is for an adult audience but safe for work (women's swimwear, lingerie, also a
   real-looking woman in nightwear or getting ready for bed, a real-looking mermaid even covered, a cabaret, burlesque or
@@ -183,7 +185,7 @@ A missing scope means a new key, never a retry. Bot, community and partner keys 
   scope) apply to this run only. The limit also holds mid-run: a step that would pass it stops the run, uncharged,
   resumable with a new `maxCostUsd` only if the user agrees. The run tool waits about 45 s, then returns a `runId`:
   follow it with `check_run`, never start it again (`RUN_IN_PROGRESS` gives the live `runId`) — also when the reply
-  says this server stopped following it. `FOLDER_GONE` = a box files into a deleted collection: the user fixes it
+  says this server stopped following it. `FOLDER_GONE` = a box uses a deleted collection: the user fixes it
   in the Studio editor (`viewUrl`); you cannot edit a workflow.
 - **Tasks** (from the Holder tier) — `manage_task` creates a task ON by default; it then spends on its own schedule
   (every N × 10 min, daily at a time, or on each new file in a collection) within its daily cap ($0.10–$1000, $5 by
