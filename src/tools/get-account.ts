@@ -141,7 +141,7 @@ function keyLines(me: Account): string {
     : '');
 }
 
-/** "Images (generate_image, default channel — Gen8.2 — …)" */
+/** "Images (generate_image, default channel — Gen8.3 — …)" */
 function head(v: View, kind: Kind, tool: string): string {
   const e = v.engine(kind, 'default');
   return `${kind === 'video' ? 'Video' : 'Images'} (${tool}, default channel${e ? ` — ${describeEngine(kind, e, v.facts(kind, 'default'))}` : ''})`;

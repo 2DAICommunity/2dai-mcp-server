@@ -240,7 +240,7 @@ Both ways expose the same tools. Hosted: nothing to install, the key in a header
 ## Gen8 on the default channels
 
 `generate_image` and `generate_video` run the Gen8 engines on their default channel; `get_account` names the engine
-behind each channel and what it takes (`platform.engines`, today **Gen8.2**):
+behind each channel and what it takes (`platform.engines`, today **Gen8.3**):
 
 - **Images**: up to **6** `refCreationIds` kept natively, legible text in the picture, long literal prompts honoured.
 - **Video**: clips **with sound**, from a first frame plus up to 6 `refCreationIds` (characters, props and places kept

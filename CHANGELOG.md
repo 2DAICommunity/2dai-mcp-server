@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.8.6 (2026-12-24)
+
+Docs only; still 37 tools, same names and arguments, same behaviour. Requires `2dai-cloud-sdk` ^3.8.3.
+
+- **The 2DAI engine is now called Gen8.3** (it was Gen8.2). The server already sends the engine names, so
+  `get_account` and every reply show « Gen8.3 » with any MCP version; the README and the code comments say so too.
+
 ## 2.8.5 (2026-12-24)
 
 Labels and messages; still 37 tools, same names and arguments. Requires `2dai-cloud-sdk` ^3.8.3.
