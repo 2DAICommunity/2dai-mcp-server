@@ -1,8 +1,8 @@
 # Changelog
 
-## 2.8.5 (2026-12-23)
+## 2.8.5 (2026-12-24)
 
-Labels and messages; still 37 tools, same names and arguments. Requires `2dai-cloud-sdk` ^3.8.2.
+Labels and messages; still 37 tools, same names and arguments. Requires `2dai-cloud-sdk` ^3.8.3.
 
 - **Video frame rate per preset**: `max`, `ultra` and `ultimate` video clips come out at 48 fps (their second pass
   doubles the frames). `get_account` marks a preset whose rate differs from the engine's (« max (48 fps) »), read
@@ -14,14 +14,14 @@ Labels and messages; still 37 tools, same names and arguments. Requires `2dai-cl
   `Suggestive` one; nothing else changes for the creation. The server instructions list the six labels.
 - **A watermarked download the file store cannot stamp right now** (HTTP 503 « … watermark failed, retry shortly »,
   `Retry-After: 10`) gets its own message: the creation is fine, nothing was charged, wait about 10 s and fetch again,
-  without looping. It reads the same whether the SDK names the error `WATERMARK_BUSY` (from 2dai-cloud-sdk 3.8.3) or
-  passes the store's sentence through, as 3.8.2 does. Before, it read « 2DAI API error […]: Request failed (…, HTTP
-  503) ».
+  without looping. With 2dai-cloud-sdk 3.8.3 it starts with the stable code (« WATERMARK_BUSY: the watermark could
+  not be applied… »); an older SDK, which passes the store's sentence through, gets the same advice without the code.
+  Before, it read « 2DAI API error […]: Request failed (…, HTTP 503) ».
 - **`FOLDER_GONE`** names the Studio's « Collection » box (the message said « Folder input box »), and the server
   instructions and `get_workflow` cover every case the API raises: a Save to collection or Move to collection box
   that files into a deleted collection, a Collection box that names one, a Made from or Creations of box that reads
   one, or a task that watches one.
-- Depends on `2dai-cloud-sdk` ^3.8.2 (was ^3.7.1).
+- Depends on `2dai-cloud-sdk` ^3.8.3 (was ^3.7.1): `QualityPreset.outputFps`, the `WATERMARK_BUSY` code.
 
 ## 2.8.4 (2026-12-19)
 
