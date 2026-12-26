@@ -373,8 +373,8 @@ falls back to `TWODAI_API_BASE`, which may be a private address), plus:
 - **Presets.** Image: `max` is the recommended everyday pick (best balance of detail and price); `ultimate` is the
   highest resolution for final masters; `fast` / `normal` are for drafts. Video: `high` at **5 seconds** is the
   recommended shot; `ultimate` is the highest resolution with the longest wait. On images and video alike, `max`,
-  `ultra` and `ultimate` finish with a model upscale (a second pass), so they take longer; their clips come out at 48 fps
-  instead of 24. Every preset above `normal` (image)
+  `ultra` and `ultimate` finish with a model upscale (a second pass), so they take longer. Every video clip comes out at
+  48 fps. Every preset above `normal` (image)
   or `fast` (video) is tier-gated — `get_account` lists what the connected account may submit and the best pick open
   to it (`recommendation`), so never probe presets.
 - **Channels and engines.** `get_account` names the engine behind each image and video channel and what it takes
@@ -388,7 +388,7 @@ falls back to `TWODAI_API_BASE`, which may be a private address), plus:
   plainly rather than in keyword lists. Same quality ids, priced on render time, and every reference adds a
   surcharge (+7 % each). `get_account` reports the presets open to the account (`qualities`, `canUseImageNext` for the `next`
   channel); a submit below a gate is refused with the tier that opens it, uncharged.
-- **Video** renders clips **with sound** at 24 fps from a first frame plus
+- **Video** renders clips **with sound** at 48 fps from a first frame plus
   up to 6 `refCreationIds` (each adds a surcharge), with an optional `aspectRatio` (`auto` keeps the first frame's
   ratio) and an optional audio reference — an MP3 from `upload_audio` as `audioCreationId`, `audioUse: "music"`
   (soundtrack / sound design) or `"voice"` (a voice sample the speaking character follows); it counts as one more

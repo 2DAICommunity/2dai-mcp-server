@@ -33,7 +33,7 @@ export type MeChannels = { video?: Partial<Record<Channel, ChannelFacts | null>>
 /** Fallback for servers before 2.9.0, which send no `channels`: what each engine takes, keyed on the engine id. */
 const ENGINE_FACTS: Record<'video' | 'image', Record<string, string>> = {
   video: {
-    gen8: 'clips with sound at 24 fps, the first frame plus up to 6 refCreationIds, aspectRatio and an optional audio reference',
+    gen8: 'clips with sound at 48 fps, the first frame plus up to 6 refCreationIds, aspectRatio and an optional audio reference',
   },
   image: {
     gen8: 'up to 6 refCreationIds read natively, legible text in the picture, long literal prompts, negativePrompt applied at every preset',

@@ -1,5 +1,14 @@
 # Changelog
 
+## 2.8.7 (2026-12-26)
+
+Docs only; still 37 tools, same names and arguments, same behaviour. Requires `2dai-cloud-sdk` ^3.8.3.
+
+- **Every Gen8 video clip now comes out at 48 fps** (2DAI API 2.18.5: frame generation on every preset). The server
+  already says so in `get_account` (engine sentence and frame rate); no preset differs from the engine any more, so the
+  « (48 fps) » marks of 2.8.5 no longer show. The README and the built-in engine sentence (used only when a server does
+  not describe its engine) say 48 fps too.
+
 ## 2.8.6 (2026-12-24)
 
 Docs only; still 37 tools, same names and arguments, same behaviour. Requires `2dai-cloud-sdk` ^3.8.3.
