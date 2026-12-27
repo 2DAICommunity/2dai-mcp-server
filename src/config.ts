@@ -1,13 +1,17 @@
+import { homedir } from 'node:os';
+import { isAbsolute, join } from 'node:path';
+
 /** Environment → validated config: `loadConfig` for the stdio server (the key
  *  comes from TWODAI_API_KEY), `loadHostedConfig` for the hosted one (the key
  *  comes with each request). Everything downstream receives a resolved config
  *  object and never reads `process.env` itself. */
 
 /** What the file-path inputs (`upload_image`/`upload_audio` `path`, `download_creation`
- *  `savePath`) may touch. `cwd`: paths resolve against the working directory and must stay
- *  inside it — the default for a server running on the user's machine. `any`: no boundary.
+ *  `savePath` / `save`) may touch. `cwd`: the 2DAI files folder (`filesDir`, ~/Downloads/2DAI by default) and the
+ *  working directory when it is a real project folder (never `/` nor the home folder itself, where desktop apps often
+ *  start their servers) — the default for a server running on the user's machine. `any`: no boundary.
  *  `none`: no filesystem at all — the hosted transport's default, where "disk" would be the
- *  server's own container: uploads take base64, downloads hand out `downloadUrl`. */
+ *  server's own container: uploads take base64, downloads hand out the temporary `downloadUrl`. */
 export type FileAccess = 'cwd' | 'any' | 'none';
 
 /** Public API origin — what an agent can reach from outside. Same default as the SDK (3.6.0+); the old
@@ -33,6 +37,9 @@ export interface Config {
    *  content hash. */
   idempotencyWindowMs: number;
   fileAccess: FileAccess;
+  /** The 2DAI files folder of a local server (`TWODAI_FILES_DIR`, default ~/Downloads/2DAI): `save: true` writes there
+   *  and the path boundary always allows it. Empty on the hosted transport. */
+  filesDir: string;
 }
 
 export class ConfigError extends Error {}
@@ -88,7 +95,18 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     waitBudgetMs: intFromEnv(env, 'TWODAI_WAIT_BUDGET_MS', 45_000, 0, 600_000),
     idempotencyWindowMs: intFromEnv(env, 'TWODAI_IDEMPOTENCY_WINDOW_MS', 30_000, 0, 300_000),
     fileAccess: fileAccessFromEnv(env, 'cwd'),
+    filesDir: filesDirFromEnv(env),
   };
+}
+
+/** `TWODAI_FILES_DIR` (absolute, `~` expanded) or ~/Downloads/2DAI. */
+function filesDirFromEnv(env: NodeJS.ProcessEnv): string {
+  const raw = (env.TWODAI_FILES_DIR ?? '').trim();
+  const home = homedir();
+  if (!raw) return join(home, 'Downloads', '2DAI');
+  const expanded = raw === '~' ? home : raw.startsWith('~/') ? join(home, raw.slice(2)) : raw;
+  if (!isAbsolute(expanded)) throw new ConfigError(`TWODAI_FILES_DIR must be an absolute path (got ${JSON.stringify(raw)})`);
+  return expanded;
 }
 
 /** Hosted (mcp.2dai.io) runtime config. The apiKey is NOT read from env here —
@@ -125,6 +143,7 @@ export function loadHostedConfig(env: NodeJS.ProcessEnv = process.env): HostedCo
     waitBudgetMs: intFromEnv(env, 'TWODAI_WAIT_BUDGET_MS', 45_000, 0, 600_000),
     idempotencyWindowMs: intFromEnv(env, 'TWODAI_IDEMPOTENCY_WINDOW_MS', 30_000, 0, 300_000),
     fileAccess,
+    filesDir: '',
     port: intFromEnv(env, 'TWODAI_HTTP_PORT', 3100, 1, 65_535),
     bindHost: (env.TWODAI_HTTP_HOST ?? '0.0.0.0').trim() || '0.0.0.0',
     keepAliveTimeoutMs: intFromEnv(env, 'TWODAI_KEEP_ALIVE_TIMEOUT_MS', 4_010_000, 1_000, 86_400_000),

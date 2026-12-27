@@ -31,11 +31,13 @@ function closeInputSchemas(server: McpServer): void {
  *  every request builds its own client from the header key and its own
  *  server, and both are torn down when the response closes. */
 export function createServer(config: Config, client: Client, stopping?: AbortSignal): McpServer {
-  const bytesSentence = config.fileAccess === 'none'
-    ? 'To hand the user the actual file bytes, call download_creation WITHOUT savePath: this server has no ' +
-      'filesystem of yours, so the reply carries `downloadUrl` (GET it with the same Authorization: Bearer ' +
-      'key you send here) plus an inline preview for images; uploads take base64, never a path. '
-    : 'To hand the user the actual file bytes, call download_creation with a savePath. ';
+  const bytesSentence = 'To hand the user the actual file, call download_creation: the reply carries `downloadUrl`, a ' +
+    'temporary link that needs NO header (3 downloads within 10 minutes, then 410 — call it again), plus an inline ' +
+    'preview for images. Give the link to the user or fetch it yourself. ' +
+    (config.fileAccess === 'none'
+      ? 'This server has no filesystem of yours: uploads take base64, never a path. '
+      : 'This server runs on the user\'s machine: `save: true` also writes the file into the 2DAI files folder ' +
+        '(~/Downloads/2DAI unless TWODAI_FILES_DIR says otherwise). ');
   const server = new McpServer(
     { name: '2dai-mcp-server', version: VERSION },
     {
@@ -47,7 +49,7 @@ export function createServer(config: Config, client: Client, stopping?: AbortSig
         'get_account first when you are unsure there is headroom, and never generate speculatively. ' +
         'Long generations return a queueId; collect them with check_generation rather than re-submitting, ' +
         'which would be charged again. The stats, feed and wallet tools are read-only and never spend. ' +
-        'LINKS: the only shareable link is `viewUrl` — it opens the creation in the owner\'s 2DAI cloud ' +
+        'LINKS: `viewUrl` is the lasting link — it opens the creation in the owner\'s 2DAI cloud ' +
         'drive (login prompt if needed). ' + bytesSentence +
         'Every generation reply also carries an inline preview image so you can see ' +
         'what came out without an extra call. ' +

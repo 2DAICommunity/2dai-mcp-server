@@ -1,5 +1,27 @@
 # Changelog
 
+## 2.9.0 (2026-12-27)
+
+Downloads for every agent; still 37 tools. Requires `2dai-cloud-sdk` ^3.10.0 and a 2DAI API ≥ 2.18.6 (older servers
+get the previous behaviour).
+
+- **`download_creation` returns a temporary `downloadUrl` that needs no header**, on the hosted and the local server:
+  3 downloads within 10 minutes for one file of the account, then 410 — call the tool again. The user clicks it, or the
+  agent fetches it with its own web tool; the API key never leaves the MCP server. Before, the hosted link required
+  the `Authorization` header, which agents cannot send, so they had no way to get an original. Images still come with
+  the downscaled inline preview; `expiresAt`, `maxDownloads` and `watermark` are in the structured reply.
+- Watermark as before (on by default; off is Holder and up — a lower tier gets the tier refusal). At most 60 links an
+  hour per key: past it the tool still answers, with the preview and `linkLimitReached: true`.
+- **Local server:** new `save: true` writes the file into the 2DAI files folder (`TWODAI_FILES_DIR`, default
+  `~/Downloads/2DAI`) and returns the path; `savePath` keeps working. The path boundary of `TWODAI_FILE_ACCESS=cwd` is
+  now the 2DAI files folder plus the working directory only when it is a project folder: desktop apps start servers in
+  `/` or in the home folder, where « inside the working directory » meant almost anywhere (or nowhere writable).
+  Relative paths land in the project folder, else in the 2DAI folder.
+- Hosted: `save` / `savePath` are refused before any API call.
+- `savePath` must name a file: an empty value, `.` or a folder are refused (they would have written next to the
+  folder). Against an API without the link route the server falls back to the authenticated URL and stops asking for
+  links for 10 minutes (each refused attempt would cost the caller's IP points).
+
 ## 2.8.7 (2026-12-26)
 
 Docs only; still 37 tools, same names and arguments, same behaviour. Requires `2dai-cloud-sdk` ^3.8.3.

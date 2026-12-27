@@ -204,15 +204,18 @@ does not offer. The ChatGPT desktop app works through Codex (above).
 
 The process runs in our container, so a `savePath` would write to *our* disk and an upload `path` would read from
 it — both are refused with a clear message (`TWODAI_FILE_ACCESS=none` is the hosted default). Instead,
-`download_creation` returns an inline preview (images) plus `downloadUrl`, the full-resolution file on the API: GET it
-with `Authorization: Bearer <your key>` (public creations need none). `upload_image` / `upload_audio` take `base64`.
+`download_creation` returns an inline preview (images) plus `downloadUrl`: a **temporary link that needs no header**
+(3 downloads within 10 minutes, then 410 — call the tool again). Hand it to the user, who clicks it, or fetch it
+from your agent's own web tool; your key never leaves this server. `upload_image` / `upload_audio` take `base64`.
 `GET /health` reports `fileAccess: "none"`.
 
 ## Local — `npx -y 2dai-mcp-server`
 
 Runs on your machine over stdio (Node 22+). The key goes in the `TWODAI_API_KEY` environment variable — never in a
-tool argument. The local server can read and save files inside the folder it runs in (`TWODAI_FILE_ACCESS=cwd`, the
-default).
+tool argument. `download_creation` returns the same temporary `downloadUrl` as the hosted server, and can also write
+the file: `save: true` puts it in the 2DAI files folder (`~/Downloads/2DAI`, or `TWODAI_FILES_DIR`), `savePath` names
+it. Paths may only touch that folder and the project folder the server runs in — never `/` nor your home folder
+itself, where desktop apps start their servers (`TWODAI_FILE_ACCESS=cwd`, the default).
 
 **Claude Code**
 
@@ -281,7 +284,7 @@ only has when you ticked them at mint time.
 | `cancel_generation` | Cancel a still-waiting generation (charge refunded); explains itself when it is too late | generate | no |
 | `upload_image` | Upload a local image / base64 as a reference (hosted: base64 only) | generate | no |
 | `upload_audio` | Upload a local MP3 / base64 as the audio reference of a video clip (`audioCreationId` + `audioUse` on `generate_video`) | generate | no |
-| `download_creation` | Save the full-resolution asset to disk, or return an inline preview (hosted: inline preview + `downloadUrl`) | read | no |
+| `download_creation` | A temporary `downloadUrl` (no header, 3 downloads, 10 min) + an inline preview for images; local: `save: true` / `savePath` also writes the file | read | no |
 | `get_creation` | Fetch one creation row by id — same shape as `list_creations` rows, with the full prompt and description. Opt-in path for the vision-derived caption when a generation reply gates it (NSFW ≥ Near-nude) | read | no |
 | `list_creations` | Page, search, sort and filter the library (folders, folder groups, trash, activity lenses, smart collections, shared folders, random pick; likes, type, aspect ratio, dates, NSFW block). Rows include `nsfwFlagged`/`nsfwRate` so agents can apply their own safeguards | read | no |
 | `browse_feed` | Page through the public feed (other creators' published work) | read | no |
@@ -349,7 +352,8 @@ defaults.
 | `TWODAI_PREVIEW_MAX_SIDE` | `512` | Longest edge of those previews, in px |
 | `TWODAI_WAIT_BUDGET_MS` | `45000` | How long a generation call blocks before degrading to a queueId |
 | `TWODAI_IDEMPOTENCY_WINDOW_MS` | `30000` | Window in which an identical re-submit is treated as a retry, not a new charge |
-| `TWODAI_FILE_ACCESS` | `cwd` | What `path` / `savePath` may touch: `cwd` (confined to the working directory), `any` (no boundary), `none` (no filesystem — the hosted default; `any` is refused there). `TWODAI_ALLOW_ANY_PATH=1` still means `any` |
+| `TWODAI_FILES_DIR` | `~/Downloads/2DAI` | The 2DAI files folder of the local server: where `save: true` writes, always allowed by `cwd` (absolute path, `~` allowed) |
+| `TWODAI_FILE_ACCESS` | `cwd` | What `path` / `savePath` may touch: `cwd` (the 2DAI files folder plus the working directory when it is a project folder, not `/` nor the home folder), `any` (no boundary), `none` (no filesystem — the hosted default; `any` is refused there). `TWODAI_ALLOW_ANY_PATH=1` still means `any` |
 | `TWODAI_API_BASE` | `https://api.2dai.io` | API origin override (for self-hosted testing). The old `https://dapp.2dai.io:444` still works |
 | `TWODAI_PUBLIC_API_BASE` | `TWODAI_API_BASE`, else `https://api.2dai.io` (local server); `https://api.2dai.io` (HTTP server) | Origin `downloadUrl` is built on (hosted / `none` mode) — the API address the caller can reach, not a private one |
 
