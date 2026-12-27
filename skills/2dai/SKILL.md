@@ -60,7 +60,7 @@ until an engine opens it. Leave both unset unless `get_account` shows a distinct
 
 - **Lengths** are exact seconds: `get_account` → `videoDurations` lists the lengths the account may submit (tier
   lock resolved, 5 s recommended and the default); any other length — the retired 6 / 7 s included — is refused with
-  `INVALID_DURATION`, uncharged. The clip renders at the length asked at 24 fps; `durationSeconds` is measured on the
+  `INVALID_DURATION`, uncharged. The clip renders at the length asked at 48 fps; `durationSeconds` is measured on the
   file, a fraction of a second longer. A 1 s clip carries almost no sound.
 - **Sound and references**: clips come **with sound**, from a first frame plus up to 6 `refCreationIds`
   (characters, props, places — each adds a surcharge), with an optional `aspectRatio` (`auto` keeps the first
@@ -127,10 +127,11 @@ until an engine opens it. Leave both unset unless `get_account` shows a distinct
    `refCreationIds`, the preset from `recommendation.video`, 5–10 s per clip, a scenario that follows the shot rule
    of § 3. The sound comes with the clip; one MP3 as audio reference keeps a soundtrack across clips.
 4. **Review** each clip for identity drift; re-render a clip rather than extending it.
-5. **Finish**: `download_creation` for the masters (on the hosted server, fetch its `downloadUrl`), then cut locally
+5. **Finish**: `download_creation` for the masters — its `downloadUrl` is a temporary link that needs no header
+   (3 downloads in 10 minutes; a local server can also `save: true`) — then cut locally
    (ffmpeg). A watermarked file is never served without its watermark: when it cannot be applied right now, the
    download answers HTTP 503 « … watermark failed, retry shortly » with `Retry-After: 10` — the creation is fine and
-   nothing was charged; wait about 10 s and fetch again (a `savePath` download already retries twice).
+   nothing was charged; wait about 10 s and fetch again (a `save` / `savePath` download already retries twice).
 
 Budget: price one clip first (`costUsd` on the reply), then multiply by the clip count; check `get_account` before
 the loop.

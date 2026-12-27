@@ -355,7 +355,7 @@ defaults.
 | `TWODAI_FILES_DIR` | `~/Downloads/2DAI` | The 2DAI files folder of the local server: where `save: true` writes, always allowed by `cwd` (absolute path, `~` allowed) |
 | `TWODAI_FILE_ACCESS` | `cwd` | What `path` / `savePath` may touch: `cwd` (the 2DAI files folder plus the working directory when it is a project folder, not `/` nor the home folder), `any` (no boundary), `none` (no filesystem — the hosted default; `any` is refused there). `TWODAI_ALLOW_ANY_PATH=1` still means `any` |
 | `TWODAI_API_BASE` | `https://api.2dai.io` | API origin override (for self-hosted testing). The old `https://dapp.2dai.io:444` still works |
-| `TWODAI_PUBLIC_API_BASE` | `TWODAI_API_BASE`, else `https://api.2dai.io` (local server); `https://api.2dai.io` (HTTP server) | Origin `downloadUrl` is built on (hosted / `none` mode) — the API address the caller can reach, not a private one |
+| `TWODAI_PUBLIC_API_BASE` | `TWODAI_API_BASE`, else `https://api.2dai.io` (local server); `https://api.2dai.io` (HTTP server) | Origin the `downloadUrl` links are built on — the API address the caller can reach, not a private one |
 
 ### Running the HTTP server yourself
 
@@ -421,7 +421,7 @@ falls back to `TWODAI_API_BASE`, which may be a private address), plus:
   `check_run`; never submit it again, that would be charged twice.
 - **A watermarked file can be briefly unavailable.** When the watermark cannot be applied right now, a download is
   never served without it: it answers HTTP 503 « … watermark failed, retry shortly » with `Retry-After: 10` (the SDK
-  names it `WATERMARK_BUSY` from 2dai-cloud-sdk 3.8.3). The local server's `savePath` download already tries three
+  names it `WATERMARK_BUSY` from 2dai-cloud-sdk 3.8.3). The local server's `save` / `savePath` download already tries three
   times, waiting the `Retry-After` in between, then says « The watermark could not be applied to this file right
   now … »; a `downloadUrl` fetch gets the 503 itself. The creation is fine and nothing was charged: wait about 10 s
   and fetch again, without looping.
